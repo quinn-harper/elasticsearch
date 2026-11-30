@@ -25,11 +25,17 @@ public final class ESDefaultFlatVectorScorer implements FlatVectorsScorer {
     private static final FlatVectorsScorer DELEGATE = FlatVectorScorerUtil.getLucene99FlatVectorsScorer();
 
     private static FlatVectorsScorer getScorerFor(KnnVectorValues values) {
-        // can't use MemorySegment scorer for bfloat16, have to fallback to standard scorer
+        // can't use MemorySegment scorer for bfloat16 or scaled int8, have to fallback to standard scorer
         // which operates on arrays, not raw MemorySegments
-        return values.getEncoding() == VectorEncoding.FLOAT32 && values.getVectorByteLength() == values.dimension() * 2
-            ? DefaultFlatVectorScorer.INSTANCE
-            : DELEGATE;
+        return isBFloat16(values) || isScaledInt8(values) ? DefaultFlatVectorScorer.INSTANCE : DELEGATE;
+    }
+
+    private static boolean isBFloat16(KnnVectorValues values) {
+        return values.getEncoding() == VectorEncoding.FLOAT32 && values.getVectorByteLength() == values.dimension() * 2;
+    }
+
+    private static boolean isScaledInt8(KnnVectorValues values) {
+        return values.getEncoding() == VectorEncoding.FLOAT32 && values.getVectorByteLength() == values.dimension();
     }
 
     @Override

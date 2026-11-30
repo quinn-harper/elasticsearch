@@ -16,6 +16,7 @@ import org.apache.lucene.index.SegmentReadState;
 import org.apache.lucene.index.SegmentWriteState;
 import org.elasticsearch.index.codec.vectors.AbstractFlatVectorsFormat;
 import org.elasticsearch.index.codec.vectors.DirectIOCapableFlatVectorsFormat;
+import org.elasticsearch.index.codec.vectors.es97.ES97ScaledInt8FlatVectorsFormat;
 import org.elasticsearch.index.mapper.vectors.DenseVectorFieldMapper;
 
 import java.io.IOException;
@@ -57,6 +58,9 @@ public class ES93GenericFlatVectorsFormat extends AbstractFlatVectorsFormat {
     private static final DirectIOCapableFlatVectorsFormat bfloat16VectorFormat = new ES93BFloat16FlatVectorsFormat(
         ES93GenericFlatVectorScorer.INSTANCE
     );
+    private static final DirectIOCapableFlatVectorsFormat scaledInt8VectorFormat = new ES97ScaledInt8FlatVectorsFormat(
+        ES93GenericFlatVectorScorer.INSTANCE
+    );
 
     private static final Map<String, DirectIOCapableFlatVectorsFormat> supportedFormats = Map.of(
         defaultVectorFormat.getName(),
@@ -64,7 +68,9 @@ public class ES93GenericFlatVectorsFormat extends AbstractFlatVectorsFormat {
         bitVectorFormat.getName(),
         bitVectorFormat,
         bfloat16VectorFormat.getName(),
-        bfloat16VectorFormat
+        bfloat16VectorFormat,
+        scaledInt8VectorFormat.getName(),
+        scaledInt8VectorFormat
     );
 
     private final DirectIOCapableFlatVectorsFormat writeFormat;
@@ -123,6 +129,7 @@ public class ES93GenericFlatVectorsFormat extends AbstractFlatVectorsFormat {
             case FLOAT, BYTE -> defaultVectorFormat;
             case BIT -> bitVectorFormat;
             case BFLOAT16 -> bfloat16VectorFormat;
+            case SCALED_INT8 -> scaledInt8VectorFormat;
         };
         this.useDirectIO = useDirectIO;
         this.onDiskMerge = onDiskMerge;

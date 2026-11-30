@@ -274,7 +274,10 @@ public abstract sealed class DecodedVector permits DecodedVector.ByteVector, Dec
             throw invalidBase64Length(length, elementType, dims);
         }
 
-        if ((elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16) && length == dims * BFloat16.BYTES) {
+        boolean parsedAsFloats = elementType == ElementType.FLOAT
+            || elementType == ElementType.BFLOAT16
+            || elementType == ElementType.SCALED_INT8;
+        if (parsedAsFloats && length == dims * BFloat16.BYTES) {
             float[] widened = new float[dims];
             BFloat16.bFloat16ToFloat(base64Bytes.order(ByteOrder.BIG_ENDIAN), widened);
             return new FloatVector(widened);
@@ -285,7 +288,7 @@ public abstract sealed class DecodedVector permits DecodedVector.ByteVector, Dec
     private static DecodedVector byteBackedVector(ByteBuffer buffer, ElementType elementType) {
         return switch (elementType) {
             case BYTE, BIT -> new ByteVector(toByteArray(buffer));
-            case FLOAT, BFLOAT16 -> new EncodedFloatVector(buffer);
+            case FLOAT, BFLOAT16, SCALED_INT8 -> new EncodedFloatVector(buffer);
         };
     }
 
@@ -358,14 +361,14 @@ public abstract sealed class DecodedVector permits DecodedVector.ByteVector, Dec
     private static boolean matchesExpectedBase64Length(int length, ElementType elementType, int dims) {
         return switch (elementType) {
             case BYTE, BIT -> length == elementType.vectorLength(dims);
-            case FLOAT, BFLOAT16 -> length == dims * Float.BYTES || length == dims * BFloat16.BYTES;
+            case FLOAT, BFLOAT16, SCALED_INT8 -> length == dims * Float.BYTES || length == dims * BFloat16.BYTES;
         };
     }
 
     private static IllegalArgumentException invalidBase64Length(int length, ElementType elementType, int dims) {
         String expected = switch (elementType) {
             case BYTE, BIT -> "[" + elementType.vectorLength(dims) + ']';
-            case FLOAT, BFLOAT16 -> "[" + dims * Float.BYTES + "] or [" + dims * BFloat16.BYTES + "]";
+            case FLOAT, BFLOAT16, SCALED_INT8 -> "[" + dims * Float.BYTES + "] or [" + dims * BFloat16.BYTES + "]";
         };
         return new IllegalArgumentException(
             "failed to decode vector: Base64 decoded vector byte length ["

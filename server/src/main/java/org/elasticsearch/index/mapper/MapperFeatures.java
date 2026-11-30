@@ -102,6 +102,7 @@ public class MapperFeatures implements FeatureSpecification {
     public static final NodeFeature EXCLUDE_VECTORS_DOCVALUE_BUGFIX = new NodeFeature("mapper.exclude_vectors_docvalue_bugfix");
     public static final NodeFeature BASE64_DENSE_VECTORS = new NodeFeature("mapper.base64_dense_vectors");
     public static final NodeFeature GENERIC_VECTOR_FORMAT = new NodeFeature("mapper.vectors.generic_vector_format");
+    public static final NodeFeature SCALED_INT8_ELEMENT_TYPE = new NodeFeature("mapper.vectors.scaled_int8");
     public static final NodeFeature FIX_DENSE_VECTOR_WRONG_FIELDS = new NodeFeature("mapper.fix_dense_vector_wrong_fields");
     public static final NodeFeature BBQ_DISK_STATS_SUPPORT = new NodeFeature("mapper.bbq_disk_stats_support");
     public static final NodeFeature SKIPPERS_ON_UNINDEXED_FIELDS = new NodeFeature("mapper.skippers_on_unindexed_fields");
@@ -274,6 +275,7 @@ public class MapperFeatures implements FeatureSpecification {
             SKIPPERS_ON_UNINDEXED_FIELDS,
             STORED_FIELDS_SPEC_MERGE_BUG,
             GENERIC_VECTOR_FORMAT,
+            SCALED_INT8_ELEMENT_TYPE,
             EXPONENTIAL_HISTOGRAM_TYPE,
             STORE_HIGH_CARDINALITY_KEYWORDS_IN_BINARY_DOC_VALUES,
             HIGH_CARDINALITY_LENGTH_FUNCTION_FUSE_TO_LOAD,

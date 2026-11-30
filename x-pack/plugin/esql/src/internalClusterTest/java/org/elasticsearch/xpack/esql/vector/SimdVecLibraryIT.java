@@ -53,7 +53,7 @@ public class SimdVecLibraryIT extends AbstractEsqlIntegTestCase {
             params.add(new Object[] { "v_dot_product", DotProduct.SIMILARITY_FUNCTION, elementType });
             params.add(new Object[] { "v_l1_norm", L1Norm.SIMILARITY_FUNCTION, elementType });
             params.add(new Object[] { "v_l2_norm", L2Norm.SIMILARITY_FUNCTION, elementType });
-            if (elementType != ElementType.FLOAT && elementType != ElementType.BFLOAT16) {
+            if (elementType != ElementType.FLOAT && elementType != ElementType.BFLOAT16 && elementType != ElementType.SCALED_INT8) {
                 params.add(new Object[] { "v_hamming", Hamming.EVALUATOR_SIMILARITY_FUNCTION, elementType });
             }
         }
@@ -235,7 +235,7 @@ public class SimdVecLibraryIT extends AbstractEsqlIntegTestCase {
             case BYTE, BIT -> {
                 return (double) similarityFunction.calculateSimilarity(asByteArray(randomVector), asByteArray(vector));
             }
-            case FLOAT, BFLOAT16 -> {
+            case FLOAT, BFLOAT16, SCALED_INT8 -> {
                 return (double) similarityFunction.calculateSimilarity(asFloatArray(randomVector), asFloatArray(vector));
             }
             default -> throw new IllegalArgumentException("Unexpected element type: " + elementType);
@@ -334,7 +334,7 @@ public class SimdVecLibraryIT extends AbstractEsqlIntegTestCase {
         List<Number> vector = new ArrayList<>(dimensions);
         for (int j = 0; j < dimensions; j++) {
             switch (elementType) {
-                case FLOAT, BFLOAT16 -> {
+                case FLOAT, BFLOAT16, SCALED_INT8 -> {
                     if (dimensions == 1) {
                         vector.add(randomValueOtherThan(0f, () -> randomFloat()));
                     } else {

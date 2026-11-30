@@ -49,6 +49,7 @@ import org.elasticsearch.index.IndexVersions;
 import org.elasticsearch.index.codec.CodecService;
 import org.elasticsearch.index.codec.PerFieldMapperCodec;
 import org.elasticsearch.index.codec.vectors.BFloat16;
+import org.elasticsearch.index.codec.vectors.ScaledInt8;
 import org.elasticsearch.index.codec.vectors.diskbbq.IvfAutoCalibrationProfile;
 import org.elasticsearch.index.codec.vectors.diskbbq.IvfSegmentConfig;
 import org.elasticsearch.index.codec.vectors.diskbbq.es94.ES940DiskBBQVectorsFormat;
@@ -137,12 +138,12 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
     private final int dims;
 
     public DenseVectorFieldMapperTests() {
-        this.elementType = randomFrom(ElementType.BYTE, ElementType.FLOAT, ElementType.BFLOAT16, ElementType.BIT);
+        this.elementType = randomFrom(ElementType.BYTE, ElementType.FLOAT, ElementType.BFLOAT16, ElementType.SCALED_INT8, ElementType.BIT);
         this.indexed = usually();
         this.indexOptionsSet = this.indexed && randomBoolean();
         int baseDims = ElementType.BIT == elementType ? 4 * Byte.SIZE : 4;
         int randomMultiplier = switch (elementType) {
-            case FLOAT, BFLOAT16 -> randomIntBetween(1, 64);
+            case FLOAT, BFLOAT16, SCALED_INT8 -> randomIntBetween(1, 64);
             case BYTE, BIT -> 1;
         };
         this.dims = baseDims * randomMultiplier;
@@ -299,6 +300,12 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
                     BFloat16.floatToBFloat16(array, 0, buffer, 0, dims, ByteOrder.BIG_ENDIAN);
                     yield buffer;
                 }
+                case SCALED_INT8 -> {
+                    float[] array = ScaledInt8.truncate(randomNormalizedVector(this.dims));
+                    final ByteBuffer buffer = ByteBuffer.allocate(Float.BYTES * array.length);
+                    buffer.asFloatBuffer().put(array);
+                    yield buffer.array();
+                }
                 case BYTE -> randomByteArrayOfLength(dims);
                 case BIT -> randomByteArrayOfLength(this.dims / Byte.SIZE);
             };
@@ -307,6 +314,7 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
             return switch (elementType) {
                 case FLOAT -> convertToList(randomNormalizedVector(this.dims));
                 case BFLOAT16 -> convertToBFloat16List(randomNormalizedVector(this.dims));
+                case SCALED_INT8 -> convertToScaledInt8List(randomNormalizedVector(this.dims));
                 case BYTE -> convertToList(randomByteArrayOfLength(dims));
                 case BIT -> convertToList(randomByteArrayOfLength(this.dims / Byte.SIZE));
             };
@@ -332,6 +340,14 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
             list.add(BFloat16.truncateToBFloat16(v));
         }
         return list;
+    }
+
+    /**
+     * Returns {@code vector} as a {@code scaled_int8} field reads it back, so that tests can compare what they index with
+     * what is returned exactly.
+     */
+    public static List<Float> convertToScaledInt8List(float[] vector) {
+        return convertToList(ScaledInt8.truncate(vector));
     }
 
     public static List<Byte> convertToList(byte[] vector) {
@@ -1878,6 +1894,58 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
         }
     }
 
+    /**
+     * A {@code scaled_int8} vector with {@code index: false} is stored in binary doc values as one int8 value per dimension,
+     * then the scale of the vector, then the magnitude that every element type stores last.
+     */
+    public void testNonIndexedScaledInt8Vector() throws Exception {
+        float[] vector = { 0.5f, -2.0f, 1.0f };
+        float expectedMagnitude = (float) Math.sqrt(0.5f * 0.5f + 2.0f * 2.0f + 1.0f * 1.0f);
+
+        DocumentMapper mapper = createDocumentMapper(
+            fieldMapping(b -> new DenseVectorMappingBuilder().dims(vector.length).index(false).elementType(ElementType.SCALED_INT8).build(b))
+        );
+        ParsedDocument doc = mapper.parse(source(b -> b.array("field", vector)));
+
+        List<IndexableField> fields = doc.rootDoc().getFields("field");
+        assertThat(fields, hasSize(1));
+        assertThat(fields.get(0), instanceOf(BinaryDocValuesField.class));
+
+        BytesRef vectorBR = fields.get(0).binaryValue();
+        assertThat(vectorBR.length, equalTo(vector.length + Float.BYTES + Float.BYTES));
+        assertThat(vectorBR.bytes[vectorBR.offset], equalTo((byte) 32));
+        assertThat(vectorBR.bytes[vectorBR.offset + 1], equalTo((byte) -127));
+        assertThat(vectorBR.bytes[vectorBR.offset + 2], equalTo((byte) 64));
+
+        float[] decoded = new float[vector.length];
+        VectorEncoderDecoder.decodeScaledInt8DenseVector(IndexVersion.current(), vectorBR, decoded);
+        assertArrayEquals(ScaledInt8.truncate(vector), decoded, 0f);
+        assertThat(decoded[1], equalTo(-2.0f));
+        assertThat(VectorEncoderDecoder.decodeMagnitude(IndexVersion.current(), vectorBR), equalTo(expectedMagnitude));
+    }
+
+    public void testScaledInt8RejectsInt8IndexOptions() {
+        for (String indexOptionsType : List.of("int8_hnsw", "int8_flat")) {
+            Exception e = expectThrows(
+                MapperParsingException.class,
+                () -> createDocumentMapper(
+                    fieldMapping(
+                        b -> new DenseVectorMappingBuilder().dims(8)
+                            .index(true)
+                            .similarity(VectorSimilarity.L2_NORM)
+                            .elementType(ElementType.SCALED_INT8)
+                            .indexOptions(Map.of("type", indexOptionsType))
+                            .build(b)
+                    )
+                )
+            );
+            assertThat(
+                e.getMessage(),
+                containsString("[element_type] cannot be [scaled_int8] when using index type [" + indexOptionsType + "]")
+            );
+        }
+    }
+
     public void testIndexedByteVector() throws Exception {
         VectorSimilarity similarity = RandomPicks.randomFrom(random(), VectorSimilarity.values());
         DocumentMapper mapper = createDocumentMapper(
@@ -2324,7 +2392,7 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
                         + "]"
                 )
             );
-            case FLOAT, BFLOAT16 -> List.of(
+            case FLOAT, BFLOAT16, SCALED_INT8 -> List.of(
                 // Not valid base64; hex is disabled for float fields
                 new InvalidEncodedVector("not-valid-base64!!!", "value must be a valid base64 string"),
                 // '807f0a' is hex-looking but hex is disabled; Java decodes it as base64 to 4 bytes (not 12 or 6)
@@ -2346,7 +2414,13 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
     }
 
     public void testDocumentsWithInvalidEncodedVectors() throws Exception {
-        for (ElementType elementType : List.of(ElementType.BYTE, ElementType.BIT, ElementType.FLOAT, ElementType.BFLOAT16)) {
+        for (ElementType elementType : List.of(
+            ElementType.BYTE,
+            ElementType.BIT,
+            ElementType.FLOAT,
+            ElementType.BFLOAT16,
+            ElementType.SCALED_INT8
+        )) {
             int dims = elementType.dims(3);
             DocumentMapper mapper = createDocumentMapper(
                 fieldMapping(
@@ -2590,7 +2664,7 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
         DenseVectorFieldType vectorFieldType = (DenseVectorFieldType) ft;
         return switch (vectorFieldType.getElementType()) {
             case BYTE -> randomByteArrayOfLength(vectorFieldType.getVectorDimensions());
-            case FLOAT, BFLOAT16 -> randomNormalizedVector(vectorFieldType.getVectorDimensions());
+            case FLOAT, BFLOAT16, SCALED_INT8 -> randomNormalizedVector(vectorFieldType.getVectorDimensions());
             case BIT -> randomByteArrayOfLength(vectorFieldType.getVectorDimensions() / 8);
         };
     }
@@ -3235,7 +3309,13 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
 
     private static class DenseVectorSyntheticSourceSupport implements SyntheticSourceSupport {
         private final int vectorLength = between(5, 1000);
-        private final ElementType elementType = randomFrom(ElementType.BYTE, ElementType.FLOAT, ElementType.BFLOAT16, ElementType.BIT);
+        private final ElementType elementType = randomFrom(
+            ElementType.BYTE,
+            ElementType.FLOAT,
+            ElementType.BFLOAT16,
+            ElementType.SCALED_INT8,
+            ElementType.BIT
+        );
         private final boolean indexed = randomBoolean();
         private final boolean indexOptionsSet = indexed && randomBoolean();
 
@@ -3245,6 +3325,13 @@ public class DenseVectorFieldMapperTests extends SyntheticVectorsMapperTestCase 
                 case BYTE, BIT -> randomList(vectorLength, vectorLength, ESTestCase::randomByte);
                 case FLOAT -> randomList(vectorLength, vectorLength, ESTestCase::randomFloat);
                 case BFLOAT16 -> randomList(vectorLength, vectorLength, () -> BFloat16.truncateToBFloat16(randomFloat()));
+                case SCALED_INT8 -> {
+                    float[] vector = new float[vectorLength];
+                    for (int i = 0; i < vectorLength; i++) {
+                        vector[i] = randomFloat();
+                    }
+                    yield convertToScaledInt8List(vector);
+                }
             };
             return new SyntheticSourceExample(value, value, this::mapping);
         }

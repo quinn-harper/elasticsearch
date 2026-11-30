@@ -39,7 +39,7 @@ public class DenseVectorFieldMapperTestUtils {
 
     public static List<SimilarityMeasure> getSupportedSimilarities(DenseVectorFieldMapper.ElementType elementType) {
         return switch (elementType) {
-            case FLOAT, BFLOAT16, BYTE -> List.of(SimilarityMeasure.values());
+            case FLOAT, BFLOAT16, SCALED_INT8, BYTE -> List.of(SimilarityMeasure.values());
             case BIT -> List.of(SimilarityMeasure.L2_NORM);
         };
     }
@@ -64,7 +64,7 @@ public class DenseVectorFieldMapperTestUtils {
         }
 
         return switch (elementType) {
-            case FLOAT, BFLOAT16, BYTE -> RandomNumbers.randomIntBetween(random(), min, max);
+            case FLOAT, BFLOAT16, SCALED_INT8, BYTE -> RandomNumbers.randomIntBetween(random(), min, max);
             case BIT -> {
                 // Bit vector dimension counts must be a multiple of 8
                 int minEmbeddingLength = Math.ceilDiv(min, 8);

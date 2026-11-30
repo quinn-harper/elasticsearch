@@ -22,6 +22,7 @@ import org.elasticsearch.script.field.vectors.BFloat16RankVectorsDocValuesField;
 import org.elasticsearch.script.field.vectors.BitRankVectorsDocValuesField;
 import org.elasticsearch.script.field.vectors.ByteRankVectorsDocValuesField;
 import org.elasticsearch.script.field.vectors.FloatRankVectorsDocValuesField;
+import org.elasticsearch.script.field.vectors.ScaledInt8RankVectorsDocValuesField;
 import org.elasticsearch.script.field.vectors.VectorIterator;
 import org.elasticsearch.search.DocValueFormat;
 
@@ -186,6 +187,56 @@ final class RankVectorsDVLeafFieldData implements LeafFieldData {
                     return binary;
                 }
             };
+            case SCALED_INT8 -> new FormattedDocValues() {
+                private final float[] vector = new float[vectorLength];
+                private BytesRef ref = null;
+                private int numVecs = -1;
+                private final BinaryDocValues binary;
+                {
+                    try {
+                        binary = DocValues.getBinary(reader, field);
+                    } catch (IOException e) {
+                        throw new IllegalStateException("Cannot load doc values", e);
+                    }
+                }
+
+                @Override
+                public boolean advanceExact(int docId) throws IOException {
+                    if (binary == null || binary.advanceExact(docId) == false) {
+                        return false;
+                    }
+                    ref = binary.binaryValue();
+                    int storedVectorBytes = ScaledInt8RankVectorsDocValuesField.storedVectorBytes(vectorLength);
+                    assert ref.length % storedVectorBytes == 0;
+                    numVecs = ref.length / storedVectorBytes;
+                    return true;
+                }
+
+                @Override
+                public int docValueCount() {
+                    return 1;
+                }
+
+                @Override
+                public Object nextValue() {
+                    List<float[]> vectors = new ArrayList<>(numVecs);
+                    VectorIterator<float[]> iterator = new ScaledInt8RankVectorsDocValuesField.ScaledInt8VectorIterator(
+                        ref,
+                        vector,
+                        numVecs
+                    );
+                    while (iterator.hasNext()) {
+                        float[] v = iterator.next();
+                        vectors.add(Arrays.copyOf(v, v.length));
+                    }
+                    return vectors;
+                }
+
+                @Override
+                public DocIdSetIterator docIdIterator() {
+                    return binary;
+                }
+            };
         };
     }
 
@@ -198,6 +249,7 @@ final class RankVectorsDVLeafFieldData implements LeafFieldData {
                 case BYTE -> new ByteRankVectorsDocValuesField(values, magnitudeValues, name, elementType, dims);
                 case FLOAT -> new FloatRankVectorsDocValuesField(values, magnitudeValues, name, elementType, dims);
                 case BFLOAT16 -> new BFloat16RankVectorsDocValuesField(values, magnitudeValues, name, elementType, dims);
+                case SCALED_INT8 -> new ScaledInt8RankVectorsDocValuesField(values, magnitudeValues, name, elementType, dims);
                 case BIT -> new BitRankVectorsDocValuesField(values, magnitudeValues, name, elementType, dims);
             };
         } catch (IOException e) {

@@ -197,7 +197,8 @@ public class RankVectorsScoreScriptUtils {
         public MaxSimInvHamming(ScoreScript scoreScript, Object queryVector, String fieldName) {
             RankVectorsDocValuesField field = (RankVectorsDocValuesField) scoreScript.field(fieldName);
             if (field.getElementType() == DenseVectorFieldMapper.ElementType.FLOAT
-                || field.getElementType() == DenseVectorFieldMapper.ElementType.BFLOAT16) {
+                || field.getElementType() == DenseVectorFieldMapper.ElementType.BFLOAT16
+                || field.getElementType() == DenseVectorFieldMapper.ElementType.SCALED_INT8) {
                 throw new IllegalArgumentException("hamming distance is only supported for byte or bit vectors");
             }
             BytesOrList bytesOrList = parseBytes(queryVector);
@@ -372,7 +373,7 @@ public class RankVectorsScoreScriptUtils {
                         yield new MaxSimByteDotProduct(scoreScript, field, bytesOrList.list);
                     }
                 }
-                case FLOAT, BFLOAT16 -> {
+                case FLOAT, BFLOAT16, SCALED_INT8 -> {
                     if (queryVector instanceof List) {
                         yield new MaxSimFloatDotProduct(scoreScript, field, (List<List<Number>>) queryVector);
                     }

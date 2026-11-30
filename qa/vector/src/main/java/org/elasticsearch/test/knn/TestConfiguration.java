@@ -297,7 +297,7 @@ public record TestConfiguration(
                 "Optional IVF query quantization bits. For quantize_bits=1, use 1 for symmetric 1-bit query "
                     + "(default when omitted is 4-bit asymmetric query)."
             ),
-            new ParameterHelp("vector_encoding", "string", "Vector encoding: byte, float32, or bfloat16."),
+            new ParameterHelp("vector_encoding", "string", "Vector encoding: byte, float32, bfloat16, or scaled_int8."),
             new ParameterHelp("dimensions", "int", "Vector dimensions; -1 uses dimensions from the vector file."),
             new ParameterHelp("merge_policy", "string", "Merge policy: tiered, log_byte, log_doc, or no."),
             new ParameterHelp("merge_workers", "int", "Number of merge worker threads for vector formats."),

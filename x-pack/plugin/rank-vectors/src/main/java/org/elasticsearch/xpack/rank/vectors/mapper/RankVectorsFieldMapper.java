@@ -502,9 +502,7 @@ public class RankVectorsFieldMapper extends FieldMapper {
             int vectorLength = fieldType().element.elementType().vectorLength(fieldType().dims);
             for (int i = 0; i < numVecs; i++) {
                 b.startArray();
-                for (int j = 0; j < vectorLength; j++) {
-                    fieldType().element.readAndWriteValue(byteBuffer, b);
-                }
+                fieldType().element.readAndWriteVector(byteBuffer, vectorLength, b);
                 b.endArray();
             }
             b.endArray();
@@ -539,6 +537,7 @@ public class RankVectorsFieldMapper extends FieldMapper {
                         }
                         vectors.add(vec);
                     }
+                    case SCALED_INT8 -> vectors.add(fieldType().element.readVector(byteBuffer, vectorLength));
                     case BYTE, BIT -> {
                         List<Byte> vec = new ArrayList<>(vectorLength);
                         for (int j = 0; j < vectorLength; j++) {

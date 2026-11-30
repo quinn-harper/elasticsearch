@@ -49,6 +49,7 @@ import org.elasticsearch.common.logging.DeprecationCategory;
 import org.elasticsearch.common.settings.Setting;
 import org.elasticsearch.common.settings.Settings;
 import org.elasticsearch.common.util.ByteUtils;
+import org.elasticsearch.common.util.FeatureFlag;
 import org.elasticsearch.common.xcontent.support.XContentMapValues;
 import org.elasticsearch.core.Nullable;
 import org.elasticsearch.escf.EscfColumn;
@@ -60,6 +61,7 @@ import org.elasticsearch.index.IndexVersions;
 import org.elasticsearch.index.SliceIndexing;
 import org.elasticsearch.index.SliceSelection;
 import org.elasticsearch.index.codec.vectors.BFloat16;
+import org.elasticsearch.index.codec.vectors.ScaledInt8;
 import org.elasticsearch.index.codec.vectors.diskbbq.AshConfigResolver;
 import org.elasticsearch.index.codec.vectors.diskbbq.IvfAutoCalibration;
 import org.elasticsearch.index.codec.vectors.diskbbq.IvfAutoCalibrationProfile;
@@ -644,6 +646,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
         BYTE(VectorSimilarity.COSINE),
         FLOAT(VectorSimilarity.COSINE),
         BFLOAT16(VectorSimilarity.COSINE),
+        SCALED_INT8(VectorSimilarity.COSINE),
         BIT(VectorSimilarity.L2_NORM);
 
         private final VectorSimilarity defaultSimilarity;
@@ -665,7 +668,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
          */
         public final int vectorLength(int dims) {
             return switch (this) {
-                case FLOAT, BFLOAT16, BYTE -> dims;
+                case FLOAT, BFLOAT16, SCALED_INT8, BYTE -> dims;
                 case BIT -> {
                     assert dims % Byte.SIZE == 0;
                     yield dims / Byte.SIZE;
@@ -682,7 +685,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
          */
         public final int dims(int vectorLength) {
             return switch (this) {
-                case FLOAT, BFLOAT16, BYTE -> vectorLength;
+                case FLOAT, BFLOAT16, SCALED_INT8, BYTE -> vectorLength;
                 case BIT -> vectorLength * Byte.SIZE;
             };
         }
@@ -700,18 +703,37 @@ public class DenseVectorFieldMapper extends FieldMapper {
     public static final Element BYTE_ELEMENT = new ByteElement();
     public static final Element FLOAT_ELEMENT = new FloatElement();
     public static final Element BFLOAT16_ELEMENT = new BFloat16Element();
+    public static final Element SCALED_INT8_ELEMENT = new ScaledInt8Element();
     public static final Element BIT_ELEMENT = new BitElement();
 
-    public static final Map<String, ElementType> namesToElementType = Map.of(
-        ElementType.BYTE.toString(),
-        ElementType.BYTE,
-        ElementType.FLOAT.toString(),
-        ElementType.FLOAT,
-        ElementType.BFLOAT16.toString(),
-        ElementType.BFLOAT16,
-        ElementType.BIT.toString(),
-        ElementType.BIT
-    );
+    /**
+     * Gates the {@code scaled_int8} element type while its on-disk format can still change.
+     */
+    public static final FeatureFlag SCALED_INT8_FEATURE_FLAG = new FeatureFlag("dense_vector_scaled_int8");
+
+    public static final Map<String, ElementType> namesToElementType = SCALED_INT8_FEATURE_FLAG.isEnabled()
+        ? Map.of(
+            ElementType.BYTE.toString(),
+            ElementType.BYTE,
+            ElementType.FLOAT.toString(),
+            ElementType.FLOAT,
+            ElementType.BFLOAT16.toString(),
+            ElementType.BFLOAT16,
+            ElementType.SCALED_INT8.toString(),
+            ElementType.SCALED_INT8,
+            ElementType.BIT.toString(),
+            ElementType.BIT
+        )
+        : Map.of(
+            ElementType.BYTE.toString(),
+            ElementType.BYTE,
+            ElementType.FLOAT.toString(),
+            ElementType.FLOAT,
+            ElementType.BFLOAT16.toString(),
+            ElementType.BFLOAT16,
+            ElementType.BIT.toString(),
+            ElementType.BIT
+        );
 
     /**
      * A query vector already known to be a float or byte array.
@@ -794,6 +816,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             return switch (elementType) {
                 case FLOAT -> FLOAT_ELEMENT;
                 case BFLOAT16 -> BFLOAT16_ELEMENT;
+                case SCALED_INT8 -> SCALED_INT8_ELEMENT;
                 case BYTE -> BYTE_ELEMENT;
                 case BIT -> BIT_ELEMENT;
             };
@@ -863,6 +886,29 @@ public class DenseVectorFieldMapper extends FieldMapper {
          * vector held in binary doc values as a list.
          */
         public abstract Number readValue(ByteBuffer byteBuffer);
+
+        /**
+         * Reads a whole vector of {@code vectorLength} elements from {@code byteBuffer}, advancing its position past the
+         * vector, and writes each element to {@code b}. Callers use this rather than {@link #readAndWriteValue} so that an
+         * element type whose values cannot be decoded one at a time, such as {@code scaled_int8}, can override it.
+         */
+        public void readAndWriteVector(ByteBuffer byteBuffer, int vectorLength, XContentBuilder b) throws IOException {
+            for (int i = 0; i < vectorLength; i++) {
+                readAndWriteValue(byteBuffer, b);
+            }
+        }
+
+        /**
+         * Reads a whole vector of {@code vectorLength} elements from {@code byteBuffer}, advancing its position past the
+         * vector, and returns the elements boxed. See {@link #readAndWriteVector} for why callers read whole vectors.
+         */
+        public List<Number> readVector(ByteBuffer byteBuffer, int vectorLength) {
+            List<Number> elements = new ArrayList<>(vectorLength);
+            for (int i = 0; i < vectorLength; i++) {
+                elements.add(readValue(byteBuffer));
+            }
+            return elements;
+        }
 
         abstract IndexFieldData.Builder fielddataBuilder(DenseVectorFieldType denseVectorFieldType, FieldDataContext fieldDataContext);
 
@@ -1568,6 +1614,68 @@ public class DenseVectorFieldMapper extends FieldMapper {
         }
     }
 
+    /**
+     * Float vectors stored as scaled int8, see {@link ScaledInt8}. In binary doc values a vector is its int8 values
+     * followed by its float scale, so a value can only be decoded once the scale after the values has been read.
+     */
+    private static class ScaledInt8Element extends FloatElement {
+
+        @Override
+        public ElementType elementType() {
+            return ElementType.SCALED_INT8;
+        }
+
+        @Override
+        public void writeValues(ByteBuffer byteBuffer, float[] values) {
+            int position = byteBuffer.position();
+            float scale = ScaledInt8.encode(values, 0, byteBuffer.array(), byteBuffer.arrayOffset() + position, values.length);
+            byteBuffer.position(position + values.length * ScaledInt8.BYTES_PER_DIMENSION);
+            byteBuffer.putFloat(scale);
+        }
+
+        @Override
+        public void readAndWriteValue(ByteBuffer byteBuffer, XContentBuilder b) {
+            throw new UnsupportedOperationException("[" + ElementType.SCALED_INT8 + "] values can only be read as whole vectors");
+        }
+
+        @Override
+        public Number readValue(ByteBuffer byteBuffer) {
+            throw new UnsupportedOperationException("[" + ElementType.SCALED_INT8 + "] values can only be read as whole vectors");
+        }
+
+        @Override
+        public void readAndWriteVector(ByteBuffer byteBuffer, int vectorLength, XContentBuilder b) throws IOException {
+            int position = byteBuffer.position();
+            float scale = byteBuffer.getFloat(position + vectorLength * ScaledInt8.BYTES_PER_DIMENSION);
+            for (int i = 0; i < vectorLength; i++) {
+                b.value(ScaledInt8.decode(byteBuffer.get(position + i), scale));
+            }
+            byteBuffer.position(position + getNumBytes(vectorLength));
+        }
+
+        @Override
+        public List<Number> readVector(ByteBuffer byteBuffer, int vectorLength) {
+            int position = byteBuffer.position();
+            float scale = byteBuffer.getFloat(position + vectorLength * ScaledInt8.BYTES_PER_DIMENSION);
+            List<Number> elements = new ArrayList<>(vectorLength);
+            for (int i = 0; i < vectorLength; i++) {
+                elements.add(ScaledInt8.decode(byteBuffer.get(position + i), scale));
+            }
+            byteBuffer.position(position + getNumBytes(vectorLength));
+            return elements;
+        }
+
+        @Override
+        public boolean isUnitVector(float squaredMagnitude) {
+            return Math.abs(squaredMagnitude - 1.0f) < 0.02f;
+        }
+
+        @Override
+        public int getNumBytes(int dimensions) {
+            return dimensions * ScaledInt8.BYTES_PER_DIMENSION + ScaledInt8.SCALE_BYTES;
+        }
+    }
+
     private static class BitElement extends ByteElement {
 
         @Override
@@ -1640,7 +1748,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             @Override
             float score(float similarity, ElementType elementType, int dim) {
                 return switch (elementType) {
-                    case BYTE, FLOAT, BFLOAT16 -> 1f / (1f + similarity * similarity);
+                    case BYTE, FLOAT, BFLOAT16, SCALED_INT8 -> 1f / (1f + similarity * similarity);
                     case BIT -> (dim - similarity) / dim;
                 };
             }
@@ -1660,14 +1768,17 @@ public class DenseVectorFieldMapper extends FieldMapper {
             float score(float similarity, ElementType elementType, int dim) {
                 assert elementType != ElementType.BIT;
                 return switch (elementType) {
-                    case BYTE, FLOAT, BFLOAT16 -> (1 + similarity) / 2f;
+                    case BYTE, FLOAT, BFLOAT16, SCALED_INT8 -> (1 + similarity) / 2f;
                     default -> throw new IllegalArgumentException("Unsupported element type [" + elementType + "]");
                 };
             }
 
             @Override
             public VectorSimilarityFunction vectorSimilarityFunction(IndexVersion indexVersion, ElementType elementType) {
-                return indexVersion.onOrAfter(NORMALIZE_COSINE) && (elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16)
+                boolean storedAsFloats = elementType == ElementType.FLOAT
+                    || elementType == ElementType.BFLOAT16
+                    || elementType == ElementType.SCALED_INT8;
+                return indexVersion.onOrAfter(NORMALIZE_COSINE) && storedAsFloats
                     ? VectorSimilarityFunction.DOT_PRODUCT
                     : VectorSimilarityFunction.COSINE;
             }
@@ -1682,7 +1793,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             float score(float similarity, ElementType elementType, int dim) {
                 return switch (elementType) {
                     case BYTE -> 0.5f + similarity / (float) (dim * (1 << 15));
-                    case FLOAT, BFLOAT16 -> (1 + similarity) / 2f;
+                    case FLOAT, BFLOAT16, SCALED_INT8 -> (1 + similarity) / 2f;
                     default -> throw new IllegalArgumentException("Unsupported element type [" + elementType + "]");
                 };
             }
@@ -1701,7 +1812,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             @Override
             float score(float similarity, ElementType elementType, int dim) {
                 return switch (elementType) {
-                    case BYTE, FLOAT, BFLOAT16 -> similarity < 0 ? 1 / (1 + -1 * similarity) : similarity + 1;
+                    case BYTE, FLOAT, BFLOAT16, SCALED_INT8 -> similarity < 0 ? 1 / (1 + -1 * similarity) : similarity + 1;
                     default -> throw new IllegalArgumentException("Unsupported element type [" + elementType + "]");
                 };
             }
@@ -1987,7 +2098,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
 
             @Override
             public boolean supportsElementType(ElementType elementType) {
-                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             }
 
             @Override
@@ -2083,7 +2194,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
 
             @Override
             public boolean supportsElementType(ElementType elementType) {
-                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             }
 
             @Override
@@ -2125,7 +2236,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
 
             @Override
             public boolean supportsElementType(ElementType elementType) {
-                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             }
 
             @Override
@@ -2161,7 +2272,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
 
             @Override
             public boolean supportsElementType(ElementType elementType) {
-                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+                return elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             }
 
             @Override
@@ -2313,6 +2424,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             public boolean supportsElementType(ElementType elementType) {
                 return elementType == ElementType.FLOAT
                     || elementType == ElementType.BFLOAT16
+                    || elementType == ElementType.SCALED_INT8
                     || (elementType == ElementType.BYTE && Build.current().isSnapshot());
             }
 
@@ -2500,7 +2612,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             int numMergeWorkers,
             ExecutorService quantizerExecutorService
         ) {
-            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             return new ES94HnswScalarQuantizedVectorsFormat(
                 m,
                 efConstruction,
@@ -2607,7 +2719,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             int numMergeWorkers,
             ExecutorService quantizerExecutorService
         ) {
-            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             return new ES94ScalarQuantizedVectorsFormat(elementType, 4, false, onDiskMerge);
         }
 
@@ -2931,7 +3043,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             int numMergeWorkers,
             ExecutorService quantizerExecutorService
         ) {
-            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             return new ES93HnswBinaryQuantizedVectorsFormat(
                 m,
                 efConstruction,
@@ -3027,7 +3139,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             int numMergeWorkers,
             ExecutorService quantizerExecutorService
         ) {
-            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             return new ES93BinaryQuantizedVectorsFormat(elementType, false, onDiskMerge);
         }
 
@@ -3161,7 +3273,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             ExecutorService quantizerExecutorService,
             @Nullable String sliceField
         ) {
-            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16;
+            assert elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
             if (indexVersionCreated.onOrAfter(IndexVersions.DISK_BBQ_LICENSE_ENFORCEMENT)) {
                 // if we got here, this means we didn't get the plugin installed, so we should throw an exception
                 throw new ElasticsearchSecurityException(
@@ -4429,21 +4541,24 @@ public class DenseVectorFieldMapper extends FieldMapper {
     }
 
     /**
-     * The columnar batch path supports indexed {@code float} and {@code bfloat16} vectors whose dimensions are known from the
-     * mapping. Both element types index a {@link KnnFloatVectorField}: {@code bfloat16} differs only in how the codec stores the
-     * values. Every other configuration keeps the row path: byte and bit vectors, unindexed vectors (stored as binary doc values),
-     * and mappings still waiting for their dimensions.
+     * The columnar batch path supports indexed {@code float}, {@code bfloat16} and {@code scaled_int8} vectors whose dimensions
+     * are known from the mapping. These element types all index a {@link KnnFloatVectorField}: {@code bfloat16} and
+     * {@code scaled_int8} differ only in how the codec stores the values. Every other configuration keeps the row path: byte and
+     * bit vectors, unindexed vectors (stored as binary doc values), and mappings still waiting for their dimensions.
      */
     @Override
     protected boolean doSupportsColumnarParse(IndexSettings indexSettings, Set<String> relativeKeys) {
         final DenseVectorFieldType ft = fieldType();
         final ElementType elementType = ft.element.elementType();
-        return ft.indexed && ft.dims != null && (elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16);
+        return ft.indexed
+            && ft.dims != null
+            && (elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8);
     }
 
     /**
      * The full paths of the {@code dense_vector} fields of {@code mapping} whose element values the row path parses as floats,
-     * that is every {@code float} and {@code bfloat16} vector, except those whose source text the row path may keep. {@code mapping}
+     * that is every {@code float}, {@code bfloat16} and {@code scaled_int8} vector, except those whose source text the row path
+     * may keep. {@code mapping}
      * is the root of a mapping as {@link org.elasticsearch.cluster.metadata.MappingMetadata#sourceAsMap} returns it, and
      * {@code indexKeepMode} the index's {@link Mapper#SYNTHETIC_SOURCE_KEEP_INDEX_SETTING}.
      *
@@ -4497,7 +4612,8 @@ public class DenseVectorFieldMapper extends FieldMapper {
                         final Object elementType = fieldMapping.get("element_type");
                         if ((elementType == null
                             || ElementType.FLOAT.toString().equals(elementType)
-                            || ElementType.BFLOAT16.toString().equals(elementType))
+                            || ElementType.BFLOAT16.toString().equals(elementType)
+                            || ElementType.SCALED_INT8.toString().equals(elementType))
                             // a vector parses its array itself, so only keeping all source keeps its text
                             && Mapper.SourceKeepMode.ALL.toString().equals(keepMode) == false) {
                             paths.add(path);
@@ -4752,7 +4868,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
         if (indexOptions == null) {
             format = switch (elementType) {
                 case BYTE, FLOAT -> defaultFormat;
-                case BIT, BFLOAT16 -> new ES93HnswVectorsFormat(
+                case BIT, BFLOAT16, SCALED_INT8 -> new ES93HnswVectorsFormat(
                     DEFAULT_MAX_CONN,
                     DEFAULT_MAX_CONN,
                     elementType,
@@ -5006,9 +5122,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             b.startArray(leafName());
             ByteBuffer byteBuffer = byteBuffer();
             int vectorLength = fieldType().element.elementType().vectorLength(fieldType().dims);
-            for (int i = 0; i < vectorLength; i++) {
-                fieldType().element.readAndWriteValue(byteBuffer, b);
-            }
+            fieldType().element.readAndWriteVector(byteBuffer, vectorLength, b);
             b.endArray();
         }
 
@@ -5028,11 +5142,7 @@ public class DenseVectorFieldMapper extends FieldMapper {
             assert hasValue : "vector is null";
             ByteBuffer byteBuffer = byteBuffer();
             int vectorLength = fieldType().element.elementType().vectorLength(fieldType().dims);
-            List<Number> copyList = new ArrayList<>(vectorLength);
-            for (int i = 0; i < vectorLength; i++) {
-                copyList.add(fieldType().element.readValue(byteBuffer));
-            }
-            return copyList;
+            return fieldType().element.readVector(byteBuffer, vectorLength);
         }
 
         @Override

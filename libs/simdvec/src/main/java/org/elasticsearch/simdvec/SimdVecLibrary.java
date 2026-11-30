@@ -761,6 +761,72 @@ public abstract class SimdVecLibrary {
         squareDistanceDBF16QBF16BulkSparse_raw(addresses, query, length, count, scores);
     }
 
+    /**
+     * Sums {@code document[i] * query[i]} for a scaled int8 document, one signed byte per value, and a float32 query.
+     * The result is over the raw bytes: the caller multiplies it by the document's factor to get the dot product.
+     */
+    @Function("vec_dotDsi8Qf32")
+    public abstract float dotProductDSI8QF32(
+        @VectorSegment(countParam = "length", elementBits = Byte.SIZE) MemorySegment document,
+        @VectorSegment(countParam = "length", elementBits = Float.SIZE) MemorySegment query,
+        int length
+    );
+
+    @Function("vec_dotDsi8Qf32_bulk_sparse")
+    protected abstract void dotProductDSI8QF32BulkSparse_raw(
+        @VectorSegment(countParam = "count", elementBits = Long.SIZE, aligned = true) MemorySegment addresses,
+        @VectorSegment(countParam = "length", elementBits = Float.SIZE) MemorySegment query,
+        int length,
+        int count,
+        @VectorSegment(countParam = "count", elementBits = Float.SIZE, aligned = true) MemorySegment scores
+    );
+
+    /**
+     * Bulk form of {@link #dotProductDSI8QF32} for documents at the given addresses. Scores are sums over the raw
+     * bytes, so the caller multiplies each one by its document's factor.
+     */
+    public void dotProductDSI8QF32BulkSparse(MemorySegment addresses, MemorySegment query, int length, int count, MemorySegment scores) {
+        assert validateBulkSparse(addresses, count);
+        dotProductDSI8QF32BulkSparse_raw(addresses, query, length, count, scores);
+    }
+
+    /**
+     * Squared distance between a float32 query and a scaled int8 document whose values are {@code factor * document[i]}.
+     * The factor is applied per value, which keeps the result exact for near-identical vectors.
+     */
+    @Function("vec_sqrDsi8Qf32")
+    public abstract float squareDistanceDSI8QF32(
+        @VectorSegment(countParam = "length", elementBits = Byte.SIZE) MemorySegment document,
+        @VectorSegment(countParam = "length", elementBits = Float.SIZE) MemorySegment query,
+        float factor,
+        int length
+    );
+
+    @Function("vec_sqrDsi8Qf32_bulk_sparse")
+    protected abstract void squareDistanceDSI8QF32BulkSparse_raw(
+        @VectorSegment(countParam = "count", elementBits = Long.SIZE, aligned = true) MemorySegment addresses,
+        @VectorSegment(countParam = "length", elementBits = Float.SIZE) MemorySegment query,
+        @VectorSegment(countParam = "count", elementBits = Float.SIZE, aligned = true) MemorySegment factors,
+        int length,
+        int count,
+        @VectorSegment(countParam = "count", elementBits = Float.SIZE, aligned = true) MemorySegment scores
+    );
+
+    /**
+     * Bulk form of {@link #squareDistanceDSI8QF32} for documents at the given addresses, with one factor per document.
+     */
+    public void squareDistanceDSI8QF32BulkSparse(
+        MemorySegment addresses,
+        MemorySegment query,
+        MemorySegment factors,
+        int length,
+        int count,
+        MemorySegment scores
+    ) {
+        assert validateBulkSparse(addresses, count);
+        squareDistanceDSI8QF32BulkSparse_raw(addresses, query, factors, length, count, scores);
+    }
+
     // --- BBQ: dot product for all BBQ types ---
     //
     // `documentBytes` is the document vector size in bytes. The query width is a fixed multiple of it:

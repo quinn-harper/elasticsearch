@@ -14,6 +14,7 @@ import org.elasticsearch.compute.lucene.read.ValuesSourceReaderOperator;
 import org.elasticsearch.features.NodeFeature;
 import org.elasticsearch.index.SliceIndexing;
 import org.elasticsearch.index.mapper.flattened.FlattenedFieldMapper;
+import org.elasticsearch.index.mapper.vectors.DenseVectorFieldMapper;
 import org.elasticsearch.rest.action.admin.cluster.RestNodesCapabilitiesAction;
 import org.elasticsearch.xpack.esql.expression.function.EsqlFunctionRegistry;
 import org.elasticsearch.xpack.esql.expression.function.FunctionDefinition;
@@ -2252,6 +2253,11 @@ public class EsqlCapabilities {
          * Support directIO rescoring and `bfloat16` for `bbq_hnsw` and `bbq_disk`, and `bfloat16` for `hnsw` ans `bbq_flat` index types.
          */
         GENERIC_VECTOR_FORMAT,
+
+        /**
+         * Scaled int8 elements dense vector field type support. The element type is behind a feature flag.
+         */
+        DENSE_VECTOR_FIELD_TYPE_SCALED_INT8_ELEMENTS(DenseVectorFieldMapper.SCALED_INT8_FEATURE_FLAG),
 
         /**
          * Support null elements on vector similarity functions

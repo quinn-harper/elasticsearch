@@ -111,6 +111,7 @@ public class ElasticTextEmbeddingPayload implements ElasticPayload {
                 case BYTE -> TextEmbeddingBytes.PARSER.apply(p, null);
                 case FLOAT -> TextEmbeddingFloat.PARSER.apply(p, null);
                 case BFLOAT16 -> throw new UnsupportedOperationException("Bfloat16 not supported");
+                case SCALED_INT8 -> throw new UnsupportedOperationException("Scaled int8 not supported");
             };
         }
     }

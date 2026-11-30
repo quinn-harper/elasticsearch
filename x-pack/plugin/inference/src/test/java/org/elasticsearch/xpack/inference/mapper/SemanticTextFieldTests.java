@@ -260,7 +260,7 @@ public class SemanticTextFieldTests extends AbstractXContentTestCase<SemanticTex
     public static EmbeddingResults.Embedding<?> randomMultimodalEmbedding(Model model) {
         if (model.getTaskType() == TaskType.EMBEDDING) {
             return switch (model.getServiceSettings().elementType()) {
-                case FLOAT, BFLOAT16 -> randomMultimodalEmbeddingFloat(model);
+                case FLOAT, BFLOAT16, SCALED_INT8 -> randomMultimodalEmbeddingFloat(model);
                 case BIT, BYTE -> randomMultimodalEmbeddingByte(model);
             };
         }
@@ -288,7 +288,7 @@ public class SemanticTextFieldTests extends AbstractXContentTestCase<SemanticTex
         return switch (model.getTaskType()) {
             case SPARSE_EMBEDDING -> randomChunkedInferenceEmbeddingSparse(inputs);
             case TEXT_EMBEDDING, EMBEDDING -> switch (model.getServiceSettings().elementType()) {
-                case FLOAT, BFLOAT16 -> randomChunkedInferenceEmbeddingFloat(model, inputs);
+                case FLOAT, BFLOAT16, SCALED_INT8 -> randomChunkedInferenceEmbeddingFloat(model, inputs);
                 case BIT, BYTE -> randomChunkedInferenceEmbeddingByte(model, inputs);
             };
             default -> throw new AssertionError("invalid task type: " + model.getTaskType().name());
@@ -506,7 +506,7 @@ public class SemanticTextFieldTests extends AbstractXContentTestCase<SemanticTex
                         ChunkedInference.TextOffset offset = createOffset(useLegacyFormat, entryChunk, matchedText);
                         double[] values = parseDenseVector(entryChunk.rawEmbeddings(), embeddingLength, field.contentType());
                         EmbeddingResults.Embedding<?> embedding = switch (elementType) {
-                            case FLOAT, BFLOAT16 -> new DenseEmbeddingFloatResults.Embedding(FloatConversionUtils.floatArrayOf(values));
+                            case FLOAT, BFLOAT16, SCALED_INT8 -> new DenseEmbeddingFloatResults.Embedding(FloatConversionUtils.floatArrayOf(values));
                             case BYTE, BIT -> new DenseEmbeddingByteResults.Embedding(byteArrayOf(values));
                         };
                         chunks.add(new EmbeddingResults.Chunk(embedding, offset));

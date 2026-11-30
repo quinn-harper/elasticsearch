@@ -12,6 +12,7 @@ package org.elasticsearch.index.mapper.vectors;
 import org.apache.lucene.util.BytesRef;
 import org.elasticsearch.index.IndexVersion;
 import org.elasticsearch.index.codec.vectors.BFloat16;
+import org.elasticsearch.index.codec.vectors.ScaledInt8;
 import org.elasticsearch.simdvec.ESVectorUtil;
 
 import java.nio.ByteBuffer;
@@ -93,6 +94,24 @@ public final class VectorEncoderDecoder {
             ? ByteOrder.LITTLE_ENDIAN
             : ByteOrder.BIG_ENDIAN;
         BFloat16.bFloat16ToFloat(vectorBR.bytes, vectorBR.offset, vector, 0, vector.length, byteOrder);
+    }
+
+    /**
+     * Decodes a {@code scaled_int8} vector into the provided array of floats. The encoded vector is one int8 value per
+     * element of {@code vector}, followed by the float scale those values are multiplied by.
+     * @param vectorBR - dense vector encoded in BytesRef
+     * @param vector - array of floats where the decoded vector should be stored
+     */
+    public static void decodeScaledInt8DenseVector(IndexVersion indexVersion, BytesRef vectorBR, float[] vector) {
+        if (vectorBR == null) {
+            throw new IllegalArgumentException(DenseVectorScriptDocValues.MISSING_VECTOR_FIELD_MESSAGE);
+        }
+        ByteOrder byteOrder = indexVersion.onOrAfter(LITTLE_ENDIAN_FLOAT_STORED_INDEX_VERSION)
+            ? ByteOrder.LITTLE_ENDIAN
+            : ByteOrder.BIG_ENDIAN;
+        int scaleOffset = vectorBR.offset + vector.length * ScaledInt8.BYTES_PER_DIMENSION;
+        float scale = ByteBuffer.wrap(vectorBR.bytes, vectorBR.offset, vectorBR.length).order(byteOrder).getFloat(scaleOffset);
+        ScaledInt8.decode(vectorBR.bytes, vectorBR.offset, scale, vector, 0, vector.length);
     }
 
     /**

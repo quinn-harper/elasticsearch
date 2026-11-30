@@ -23,6 +23,7 @@ public class DiskBBQClientYamlTestSuiteIT extends ESClientYamlSuiteTestCase {
         .module("diskbbq")
         .setting("xpack.license.self_generated.type", "trial")
         .setting("xpack.security.enabled", "false")
+        .feature(FeatureFlag.DENSE_VECTOR_SCALED_INT8)
         .feature(FeatureFlag.SLICE_INDEXING)
         .build();
 

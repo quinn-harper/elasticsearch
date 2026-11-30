@@ -156,7 +156,7 @@ public class DecodedVectorTests extends ESTestCase {
         assertThat(ex.getMessage(), containsString("for dimension count [" + dims + "]"));
         switch (elementType) {
             case BYTE, BIT -> assertThat(ex.getMessage(), containsString("expected length of [" + elementType.vectorLength(dims) + "]"));
-            case FLOAT, BFLOAT16 -> {
+            case FLOAT, BFLOAT16, SCALED_INT8 -> {
                 assertThat(
                     ex.getMessage(),
                     containsString("expected length of [" + (dims * Float.BYTES) + "] or [" + (dims * BFloat16.BYTES) + "]")
@@ -183,7 +183,7 @@ public class DecodedVectorTests extends ESTestCase {
     private List<Base64Form> acceptedBase64Forms() {
         return switch (elementType) {
             case BYTE, BIT -> List.of(Base64Form.RAW_BYTES);
-            case FLOAT, BFLOAT16 -> List.of(Base64Form.FLOAT32, Base64Form.BFLOAT16);
+            case FLOAT, BFLOAT16, SCALED_INT8 -> List.of(Base64Form.FLOAT32, Base64Form.BFLOAT16);
         };
     }
 
@@ -282,8 +282,9 @@ public class DecodedVectorTests extends ESTestCase {
     private static int wrongByteArrayLength(int dims, ElementType elementType) {
         // If the element type is BFLOAT16, use FLOAT instead to ensure that we don't generate a byte array length that is exactly twice
         // the expected size. When using floating-point element types (FLOAT or BFLOAT16), a byte array of this length could be interpreted
-        // as 32-bit floats.
-        var element = DenseVectorFieldMapper.Element.getElement(elementType == ElementType.BFLOAT16 ? ElementType.FLOAT : elementType);
+        // as 32-bit floats. SCALED_INT8 takes the same inputs and its stored size is not a multiple of the input sizes, so it uses FLOAT too.
+        boolean parsedAsFloats = elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8;
+        var element = DenseVectorFieldMapper.Element.getElement(parsedAsFloats ? ElementType.FLOAT : elementType);
         return element.getNumBytes(dims) + randomIntBetween(1, 10);
     }
 

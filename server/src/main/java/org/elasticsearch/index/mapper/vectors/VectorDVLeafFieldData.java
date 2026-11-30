@@ -30,6 +30,7 @@ import org.elasticsearch.script.field.vectors.BitKnnDenseVectorDocValuesField;
 import org.elasticsearch.script.field.vectors.ByteBinaryDenseVectorDocValuesField;
 import org.elasticsearch.script.field.vectors.ByteKnnDenseVectorDocValuesField;
 import org.elasticsearch.script.field.vectors.KnnDenseVectorDocValuesField;
+import org.elasticsearch.script.field.vectors.ScaledInt8BinaryDenseVectorDocValuesField;
 import org.elasticsearch.search.DocValueFormat;
 
 import java.io.IOException;
@@ -74,8 +75,8 @@ final class VectorDVLeafFieldData implements LeafFieldData {
             if (indexed) {
                 return switch (elementType) {
                     case BYTE -> new ByteKnnDenseVectorDocValuesField(reader.getByteVectorValues(field), name, dims);
-                    // bfloat16 is hidden by the FloatVectorValues implementation
-                    case FLOAT, BFLOAT16 -> new KnnDenseVectorDocValuesField(reader.getFloatVectorValues(field), name, dims);
+                    // bfloat16 and scaled_int8 are hidden by the FloatVectorValues implementation
+                    case FLOAT, BFLOAT16, SCALED_INT8 -> new KnnDenseVectorDocValuesField(reader.getFloatVectorValues(field), name, dims);
                     case BIT -> new BitKnnDenseVectorDocValuesField(reader.getByteVectorValues(field), name, dims);
                 };
             } else {
@@ -84,6 +85,7 @@ final class VectorDVLeafFieldData implements LeafFieldData {
                     case BYTE -> new ByteBinaryDenseVectorDocValuesField(values, name, elementType, dims);
                     case FLOAT -> new BinaryDenseVectorDocValuesField(values, name, elementType, dims, indexVersion);
                     case BFLOAT16 -> new BFloat16BinaryDenseVectorDocValuesField(values, name, elementType, dims, indexVersion);
+                    case SCALED_INT8 -> new ScaledInt8BinaryDenseVectorDocValuesField(values, name, elementType, dims, indexVersion);
                     case BIT -> new BitBinaryDenseVectorDocValuesField(values, name, elementType, dims);
                 };
             }
@@ -233,12 +235,24 @@ final class VectorDVLeafFieldData implements LeafFieldData {
         }
     }
 
+    private class ScaledInt8DocValues extends FloatDocValues {
+        ScaledInt8DocValues(boolean base64) {
+            super(base64);
+        }
+
+        @Override
+        void decodeDenseVector(IndexVersion indexVersion, BytesRef vectorBR, float[] vector) {
+            VectorEncoderDecoder.decodeScaledInt8DenseVector(indexVersion, vectorBR, vector);
+        }
+    }
+
     @Override
     public FormattedDocValues getFormattedValues(DocValueFormat format) {
         return switch (elementType) {
             case BYTE, BIT -> new ByteDocValues(elementType.vectorLength(dims), format == DocValueFormat.BINARY);
             case FLOAT -> new FloatDocValues(format == DocValueFormat.BINARY);
             case BFLOAT16 -> new BFloat16DocValues(format == DocValueFormat.BINARY);
+            case SCALED_INT8 -> new ScaledInt8DocValues(format == DocValueFormat.BINARY);
         };
     }
 

@@ -624,7 +624,8 @@ public class SemanticFieldMapper extends FieldMapper implements InferenceFieldMa
             boolean valid;
             if (modelElementType == DenseVectorFieldMapper.ElementType.FLOAT) {
                 valid = overrideElementType == DenseVectorFieldMapper.ElementType.FLOAT
-                    || overrideElementType == DenseVectorFieldMapper.ElementType.BFLOAT16;
+                    || overrideElementType == DenseVectorFieldMapper.ElementType.BFLOAT16
+                    || overrideElementType == DenseVectorFieldMapper.ElementType.SCALED_INT8;
             } else {
                 valid = overrideElementType == modelElementType;
             }

@@ -1,0 +1,226 @@
+setup:
+  - requires:
+      cluster_features: [ "mapper.vectors.scaled_int8" ]
+      reason: Needs the scaled_int8 element type
+  - do:
+      indices.create:
+        index: test
+        body:
+          mappings:
+            properties:
+              name:
+                type: keyword
+              vector:
+                type: dense_vector
+                element_type: scaled_int8
+                dims: 5
+                index: true
+                similarity: l2_norm
+                index_options:
+                  type: hnsw
+                  m: 16
+                  ef_construction: 200
+              flat_vector:
+                type: dense_vector
+                element_type: scaled_int8
+                dims: 5
+                index: true
+                similarity: l2_norm
+                index_options:
+                  type: flat
+              default_options_vector:
+                type: dense_vector
+                element_type: scaled_int8
+                dims: 5
+                index: true
+                similarity: l2_norm
+              unindexed_vector:
+                type: dense_vector
+                element_type: scaled_int8
+                dims: 5
+                index: false
+  - do:
+      index:
+        index: test
+        id: "1"
+        body:
+          name: cow.jpg
+          vector: [ 230.0, 300.33, -34.8988, 15.555, -200.0 ]
+          flat_vector: [ 230.0, 300.33, -34.8988, 15.555, -200.0 ]
+          default_options_vector: [ 230.0, 300.33, -34.8988, 15.555, -200.0 ]
+          unindexed_vector: [ 230.0, 300.33, -34.8988, 15.555, -200.0 ]
+
+  - do:
+      index:
+        index: test
+        id: "2"
+        body:
+          name: moose.jpg
+          vector: [ -0.5, 100.0, -13, 14.8, -156.0 ]
+          flat_vector: [ -0.5, 100.0, -13, 14.8, -156.0 ]
+          default_options_vector: [ -0.5, 100.0, -13, 14.8, -156.0 ]
+          unindexed_vector: [ -0.5, 100.0, -13, 14.8, -156.0 ]
+
+  - do:
+      index:
+        index: test
+        id: "3"
+        body:
+          name: rabbit.jpg
+          vector: [ 0.5, 111.3, -13.0, 14.8, -156.0 ]
+          flat_vector: [ 0.5, 111.3, -13.0, 14.8, -156.0 ]
+          default_options_vector: [ 0.5, 111.3, -13.0, 14.8, -156.0 ]
+          unindexed_vector: [ 0.5, 111.3, -13.0, 14.8, -156.0 ]
+
+  - do:
+      indices.refresh: { }
+
+---
+"kNN search on an hnsw field":
+  - do:
+      search:
+        index: test
+        body:
+          fields: [ "name" ]
+          knn:
+            field: vector
+            query_vector: [ -0.5, 90.0, -10, 14.8, -156.0 ]
+            k: 2
+            num_candidates: 3
+
+  - match: { hits.hits.0._id: "2" }
+  - match: { hits.hits.0.fields.name.0: "moose.jpg" }
+
+  - match: { hits.hits.1._id: "3" }
+  - match: { hits.hits.1.fields.name.0: "rabbit.jpg" }
+
+---
+"kNN search on a flat field":
+  - do:
+      search:
+        index: test
+        body:
+          fields: [ "name" ]
+          knn:
+            field: flat_vector
+            query_vector: [ -0.5, 90.0, -10, 14.8, -156.0 ]
+            k: 2
+            num_candidates: 3
+
+  - match: { hits.hits.0._id: "2" }
+  - match: { hits.hits.1._id: "3" }
+
+---
+"kNN search on a field without index options":
+  - do:
+      search:
+        index: test
+        body:
+          fields: [ "name" ]
+          knn:
+            field: default_options_vector
+            query_vector: [ -0.5, 90.0, -10, 14.8, -156.0 ]
+            k: 2
+            num_candidates: 3
+
+  - match: { hits.hits.0._id: "2" }
+  - match: { hits.hits.1._id: "3" }
+
+---
+"kNN search with filter":
+  - do:
+      search:
+        index: test
+        body:
+          fields: [ "name" ]
+          knn:
+            field: vector
+            query_vector: [ -0.5, 90.0, -10, 14.8, -156.0 ]
+            k: 2
+            num_candidates: 3
+            filter:
+              term:
+                name: "rabbit.jpg"
+
+  - length: { hits.hits: 1 }
+  - match: { hits.hits.0._id: "3" }
+
+---
+"The largest value of a vector is stored exactly":
+  - do:
+      search:
+        index: test
+        body:
+          query:
+            term:
+              name: "moose.jpg"
+          docvalue_fields: [ "unindexed_vector" ]
+
+  - length: { hits.hits: 1 }
+  - match: { hits.hits.0._id: "2" }
+  - match: { hits.hits.0.fields.unindexed_vector.0.4: -156.0 }
+
+---
+"int8_hnsw is rejected":
+  - do:
+      catch: /\[element_type\] cannot be \[scaled_int8\] when using index type \[int8_hnsw\]/
+      indices.create:
+        index: rejected_int8_hnsw
+        body:
+          mappings:
+            properties:
+              vector:
+                type: dense_vector
+                element_type: scaled_int8
+                dims: 5
+                index: true
+                similarity: l2_norm
+                index_options:
+                  type: int8_hnsw
+
+---
+"int8_flat is rejected":
+  - do:
+      catch: /\[element_type\] cannot be \[scaled_int8\] when using index type \[int8_flat\]/
+      indices.create:
+        index: rejected_int8_flat
+        body:
+          mappings:
+            properties:
+              vector:
+                type: dense_vector
+                element_type: scaled_int8
+                dims: 5
+                index: true
+                similarity: l2_norm
+                index_options:
+                  type: int8_flat
+
+---
+"Dimensions are dynamically set":
+  - do:
+      indices.create:
+        index: test_dynamic_dims
+        body:
+          mappings:
+            properties:
+              embedding:
+                type: dense_vector
+                element_type: scaled_int8
+                index: true
+                similarity: l2_norm
+
+  - do:
+      index:
+        index: test_dynamic_dims
+        id: "1"
+        refresh: true
+        body:
+          embedding: [ 0.5, 111.3, -13.0, 14.8, -156.0 ]
+
+  - do:
+      indices.get_mapping:
+        index: test_dynamic_dims
+
+  - match: { test_dynamic_dims.mappings.properties.embedding.dims: 5 }
+  - match: { test_dynamic_dims.mappings.properties.embedding.element_type: scaled_int8 }

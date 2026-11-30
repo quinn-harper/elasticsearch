@@ -62,6 +62,11 @@ public class DenseVectorFieldTypeIT extends AbstractEsqlIntegTestCase {
 
     public static final float DELTA = 1e-7F;
     public static final float BFLOAT16_DELTA = 1e-2F;
+    /**
+     * Tolerance for element types that do not store the indexed floats exactly. The vectors of this test have values
+     * in [0, 1], where a scaled int8 value is at most 1/254 away from its input, which the bfloat16 tolerance covers.
+     */
+    public static final float LOSSY_STORAGE_DELTA = BFLOAT16_DELTA;
 
     private final ElementType elementType;
     private final DenseVectorFieldMapper.VectorSimilarity similarity;
@@ -135,7 +140,10 @@ public class DenseVectorFieldTypeIT extends AbstractEsqlIntegTestCase {
                     assertNotNull(actualVector);
                     assertEquals(expectedVector.size(), actualVector.size());
 
-                    float delta = elementType == ElementType.BFLOAT16 ? BFLOAT16_DELTA : DELTA;
+                    float delta = switch (elementType) {
+                        case BFLOAT16, SCALED_INT8 -> LOSSY_STORAGE_DELTA;
+                        case FLOAT, BYTE, BIT -> DELTA;
+                    };
                     for (int i = 0; i < expectedVector.size(); i++) {
                         assertEquals(expectedVector.get(i).floatValue(), actualVector.get(i).floatValue(), delta);
                     }
@@ -165,7 +173,10 @@ public class DenseVectorFieldTypeIT extends AbstractEsqlIntegTestCase {
                     assertNotNull(actualVector);
                     assertEquals(expectedVector.size(), actualVector.size());
 
-                    float delta = elementType == ElementType.BFLOAT16 ? BFLOAT16_DELTA : DELTA;
+                    float delta = switch (elementType) {
+                        case BFLOAT16, SCALED_INT8 -> LOSSY_STORAGE_DELTA;
+                        case FLOAT, BYTE, BIT -> DELTA;
+                    };
                     for (int i = 0; i < actualVector.size(); i++) {
                         assertEquals(
                             "Actual: " + actualVector + "; expected: " + expectedVector,
@@ -252,12 +263,12 @@ public class DenseVectorFieldTypeIT extends AbstractEsqlIntegTestCase {
             } else {
                 for (int j = 0; j < numDims; j++) {
                     switch (elementType) {
-                        case FLOAT, BFLOAT16 -> vector.add(randomFloatBetween(0F, 1F, true));
+                        case FLOAT, BFLOAT16, SCALED_INT8 -> vector.add(randomFloatBetween(0F, 1F, true));
                         case BYTE, BIT -> vector.add((byte) randomIntBetween(-128, 127));
                         default -> throw new IllegalArgumentException("Unexpected element type: " + elementType);
                     }
                 }
-                if ((elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16)
+                if ((elementType == ElementType.FLOAT || elementType == ElementType.BFLOAT16 || elementType == ElementType.SCALED_INT8)
                     && (similarity == DenseVectorFieldMapper.VectorSimilarity.DOT_PRODUCT || rarely())) {
                     // Normalize the vector
                     float magnitude = DenseVector.getMagnitude(vector);
@@ -269,7 +280,7 @@ public class DenseVectorFieldTypeIT extends AbstractEsqlIntegTestCase {
                 } else {
                     // Test array input
                     vectorToIndex = switch (elementType) {
-                        case FLOAT -> {
+                        case FLOAT, SCALED_INT8 -> {
                             float[] array = new float[numDims];
                             for (int k = 0; k < numDims; k++) {
                                 array[k] = vector.get(k).floatValue();

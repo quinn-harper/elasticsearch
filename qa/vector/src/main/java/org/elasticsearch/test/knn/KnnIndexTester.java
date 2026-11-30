@@ -145,7 +145,8 @@ public class KnnIndexTester {
     public enum VectorEncoding {
         BYTE(org.apache.lucene.index.VectorEncoding.BYTE, DenseVectorFieldMapper.ElementType.BYTE),
         FLOAT32(org.apache.lucene.index.VectorEncoding.FLOAT32, DenseVectorFieldMapper.ElementType.FLOAT),
-        BFLOAT16(org.apache.lucene.index.VectorEncoding.FLOAT32, DenseVectorFieldMapper.ElementType.BFLOAT16);
+        BFLOAT16(org.apache.lucene.index.VectorEncoding.FLOAT32, DenseVectorFieldMapper.ElementType.BFLOAT16),
+        SCALED_INT8(org.apache.lucene.index.VectorEncoding.FLOAT32, DenseVectorFieldMapper.ElementType.SCALED_INT8);
 
         private final org.apache.lucene.index.VectorEncoding luceneEncoding;
         private final DenseVectorFieldMapper.ElementType elementType;

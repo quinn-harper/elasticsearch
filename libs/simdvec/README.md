@@ -60,6 +60,9 @@ The native kernels cover single-pair and bulk scoring for:
 - **BFloat16**:
   - Spaces: dot-product
   - Architectures: AVX-512, AVX-512-BF16 (cooperlake), ARM/NEON
+- **scaled int8** (signed bytes with one float factor per vector, float32 query):
+  - Spaces: dot-product, squared-euclidean
+  - Architectures: AVX2, ARM/NEON
 - **float32**:
   - Spaces: dot-product, squared-euclidean
   - Architectures: AVX2, AVX-512, ARM/NEON, ARM/SVE

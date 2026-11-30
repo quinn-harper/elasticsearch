@@ -299,7 +299,7 @@ public class TestDenseInferenceServiceExtension implements InferenceServiceExten
             }
 
             return switch (serviceSettings.elementType()) {
-                case FLOAT, BFLOAT16 -> new DenseEmbeddingFloatResults(
+                case FLOAT, BFLOAT16, SCALED_INT8 -> new DenseEmbeddingFloatResults(
                     floatEmbeddings.stream().map(DenseEmbeddingFloatResults.Embedding::of).toList()
                 );
                 case BYTE -> new DenseEmbeddingByteResults(
@@ -353,7 +353,7 @@ public class TestDenseInferenceServiceExtension implements InferenceServiceExten
             }
 
             return switch (serviceSettings.elementType()) {
-                case FLOAT, BFLOAT16 -> {
+                case FLOAT, BFLOAT16, SCALED_INT8 -> {
                     var floatEmbeddings = averagedEmbeddings.stream().map(GenericDenseEmbeddingFloatResults.Embedding::of).toList();
                     yield new GenericDenseEmbeddingFloatResults(floatEmbeddings);
                 }

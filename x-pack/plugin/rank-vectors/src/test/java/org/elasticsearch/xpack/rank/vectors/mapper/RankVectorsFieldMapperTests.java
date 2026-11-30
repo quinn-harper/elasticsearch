@@ -30,6 +30,7 @@ import org.elasticsearch.index.IndexMode;
 import org.elasticsearch.index.IndexSettings;
 import org.elasticsearch.index.IndexVersion;
 import org.elasticsearch.index.codec.vectors.BFloat16;
+import org.elasticsearch.index.codec.vectors.ScaledInt8;
 import org.elasticsearch.index.mapper.DocumentMapper;
 import org.elasticsearch.index.mapper.DocumentParsingException;
 import org.elasticsearch.index.mapper.IgnoredSourceFieldMapper;
@@ -69,6 +70,7 @@ import java.util.stream.Stream;
 import static org.apache.lucene.search.DocIdSetIterator.NO_MORE_DOCS;
 import static org.apache.lucene.tests.index.BaseKnnVectorsFormatTestCase.randomNormalizedVector;
 import static org.elasticsearch.index.mapper.vectors.DenseVectorFieldMapperTests.convertToBFloat16List;
+import static org.elasticsearch.index.mapper.vectors.DenseVectorFieldMapperTests.convertToScaledInt8List;
 import static org.elasticsearch.index.mapper.vectors.DenseVectorFieldMapperTests.convertToList;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
@@ -82,10 +84,10 @@ public class RankVectorsFieldMapperTests extends SyntheticVectorsMapperTestCase 
     private final int dims;
 
     public RankVectorsFieldMapperTests() {
-        this.elementType = randomFrom(ElementType.BYTE, ElementType.FLOAT, ElementType.BFLOAT16, ElementType.BIT);
+        this.elementType = randomFrom(ElementType.BYTE, ElementType.FLOAT, ElementType.BFLOAT16, ElementType.SCALED_INT8, ElementType.BIT);
         int baseDims = ElementType.BIT == elementType ? 4 * Byte.SIZE : 4;
         int randomMultiplier = switch (elementType) {
-            case FLOAT, BFLOAT16 -> randomIntBetween(1, 64);
+            case FLOAT, BFLOAT16, SCALED_INT8 -> randomIntBetween(1, 64);
             case BYTE, BIT -> 1;
         };
         this.dims = baseDims * randomMultiplier;
@@ -159,6 +161,7 @@ public class RankVectorsFieldMapperTests extends SyntheticVectorsMapperTestCase 
         return Stream.generate(switch (elementType) {
             case FLOAT -> () -> convertToList(randomNormalizedVector(this.dims));
             case BFLOAT16 -> () -> convertToBFloat16List(randomNormalizedVector(this.dims));
+            case SCALED_INT8 -> () -> convertToScaledInt8List(randomNormalizedVector(this.dims));
             case BYTE -> () -> convertToList(randomByteArrayOfLength(dims));
             case BIT -> () -> convertToList(randomByteArrayOfLength(dims / Byte.SIZE));
         }).limit(numVectors).toList();
@@ -598,8 +601,12 @@ public class RankVectorsFieldMapperTests extends SyntheticVectorsMapperTestCase 
                     case FLOAT -> randomFloat();
                     // bfloat16 storage is lossy, so only values that survive a round trip can be compared against the fetched ones
                     case BFLOAT16 -> BFloat16.truncateToBFloat16(randomFloat());
+                    case SCALED_INT8 -> randomFloat();
                     case BYTE, BIT -> randomByte();
                 };
+            }
+            if (elementType == ElementType.SCALED_INT8) {
+                vectors[i] = ScaledInt8.truncate(vectors[i]);
             }
         }
         return vectors;
@@ -635,7 +642,13 @@ public class RankVectorsFieldMapperTests extends SyntheticVectorsMapperTestCase 
     private static class DenseVectorSyntheticSourceSupport implements SyntheticSourceSupport {
         private final int dims = between(5, 1000);
         private final int numVecs = between(1, 16);
-        private final ElementType elementType = randomFrom(ElementType.BYTE, ElementType.FLOAT, ElementType.BFLOAT16, ElementType.BIT);
+        private final ElementType elementType = randomFrom(
+            ElementType.BYTE,
+            ElementType.FLOAT,
+            ElementType.BFLOAT16,
+            ElementType.SCALED_INT8,
+            ElementType.BIT
+        );
 
         @Override
         public SyntheticSourceExample example(int maxValues) {
@@ -648,6 +661,13 @@ public class RankVectorsFieldMapperTests extends SyntheticVectorsMapperTestCase 
                     numVecs,
                     () -> randomList(dims, dims, () -> BFloat16.truncateToBFloat16(randomFloat()))
                 );
+                case SCALED_INT8 -> randomList(numVecs, numVecs, () -> {
+                    float[] vector = new float[dims];
+                    for (int i = 0; i < dims; i++) {
+                        vector[i] = randomFloat();
+                    }
+                    return convertToScaledInt8List(vector);
+                });
             };
             return new SyntheticSourceExample(value, value, this::mapping);
         }

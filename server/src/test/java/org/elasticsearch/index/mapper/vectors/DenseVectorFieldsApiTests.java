@@ -64,6 +64,12 @@ public class DenseVectorFieldsApiTests extends ESSingleNodeTestCase {
      * quantization step (e.g. BASE64_BFLOAT16 ingest on a cosine field), errors can reach 2 ULP = 2^-7.
      */
     private static final float BFLOAT16_DELTA = 0x1p-7f;
+    /**
+     * Bounds the scaled int8 round-trip error for random floats in [-1, 1). A stored value is at most half a step,
+     * 1/254 of the largest magnitude of its vector, away from its input. Cosine normalization, or a bfloat16-encoded
+     * ingest format, can stack a second error of similar size on top, hence 2^-6 rather than 2^-8.
+     */
+    private static final float SCALED_INT8_DELTA = 0x1p-6f;
     /** Delta for the cosine normalize/denormalize round-trip on float vectors. */
     private static final float FLOAT_COSINE_DELTA = 1e-5f;
 
@@ -71,7 +77,7 @@ public class DenseVectorFieldsApiTests extends ESSingleNodeTestCase {
         @Override
         public float[] floats() {
             return switch (elementType) {
-                case FLOAT, BFLOAT16 -> floats;
+                case FLOAT, BFLOAT16, SCALED_INT8 -> floats;
                 case BYTE, BIT -> byteComponentsAsFloats(bytes);
             };
         }
@@ -86,7 +92,7 @@ public class DenseVectorFieldsApiTests extends ESSingleNodeTestCase {
         boolean isByteEncoded() {
             return switch (elementType) {
                 case BYTE, BIT -> true;
-                case FLOAT, BFLOAT16 -> false;
+                case FLOAT, BFLOAT16, SCALED_INT8 -> false;
             };
         }
 
@@ -106,6 +112,7 @@ public class DenseVectorFieldsApiTests extends ESSingleNodeTestCase {
         float delta(IngestFormat ingestFormat) {
             return switch (elementType) {
                 case BFLOAT16 -> BFLOAT16_DELTA;
+                case SCALED_INT8 -> SCALED_INT8_DELTA;
                 case FLOAT -> {
                     // bfloat16-encoded base64 introduces the same amount of error as using the bfloat16 element type directly
                     if (ingestFormat == IngestFormat.BASE64_BFLOAT16) {
@@ -139,7 +146,7 @@ public class DenseVectorFieldsApiTests extends ESSingleNodeTestCase {
         Object sourceValue(VectorSpec spec) {
             return switch (this) {
                 case ARRAY -> switch (spec.elementType()) {
-                    case FLOAT, BFLOAT16 -> spec.floats();
+                    case FLOAT, BFLOAT16, SCALED_INT8 -> spec.floats();
                     case BYTE, BIT -> {
                         List<Integer> list = new ArrayList<>(spec.bytes().length);
                         for (byte b : spec.bytes()) {
@@ -533,7 +540,7 @@ public class DenseVectorFieldsApiTests extends ESSingleNodeTestCase {
     /** Returns a new {@link VectorSpec} with the same element type, dims, and similarity as {@code spec}, but fresh random vector data. */
     private VectorSpec variantOf(VectorSpec spec) {
         return switch (spec.elementType()) {
-            case FLOAT, BFLOAT16 -> new VectorSpec(
+            case FLOAT, BFLOAT16, SCALED_INT8 -> new VectorSpec(
                 spec.elementType(),
                 spec.dims(),
                 spec.similarity(),

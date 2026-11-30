@@ -237,7 +237,8 @@ public abstract class VectorSimilarityFunction extends BinaryScalarFunction
         }
         if (elementType == null
             || elementType == DenseVectorFieldMapper.ElementType.FLOAT
-            || elementType == DenseVectorFieldMapper.ElementType.BFLOAT16) {
+            || elementType == DenseVectorFieldMapper.ElementType.BFLOAT16
+            || elementType == DenseVectorFieldMapper.ElementType.SCALED_INT8) {
             float[] floatVector = new float[vectorList.size()];
             for (int i = 0; i < vectorList.size(); i++) {
                 floatVector[i] = ((Number) vectorList.get(i)).floatValue();

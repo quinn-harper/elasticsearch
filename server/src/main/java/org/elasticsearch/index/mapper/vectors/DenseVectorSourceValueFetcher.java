@@ -147,7 +147,7 @@ class DenseVectorSourceValueFetcher extends SourceValueFetcher {
                 for (Object o : v) {
                     values.add(switch (elementType) {
                         case BYTE, BIT -> NumberFieldMapper.NumberType.BYTE.parse(o, false).byteValue();
-                        case FLOAT, BFLOAT16 -> NumberFieldMapper.NumberType.FLOAT.parse(o, false);
+                        case FLOAT, BFLOAT16, SCALED_INT8 -> NumberFieldMapper.NumberType.FLOAT.parse(o, false);
                     });
                 }
                 return values;
@@ -189,7 +189,7 @@ class DenseVectorSourceValueFetcher extends SourceValueFetcher {
                 }
                 yield Base64.getEncoder().encodeToString(encoded);
             }
-            case FLOAT, BFLOAT16 -> {
+            case FLOAT, BFLOAT16, SCALED_INT8 -> {
                 ByteBuffer buffer = ByteBuffer.allocate(values.size() * Float.BYTES).order(ByteOrder.BIG_ENDIAN);
                 for (Object value : values) {
                     buffer.putFloat(NumberFieldMapper.NumberType.FLOAT.parse(value, false).floatValue());

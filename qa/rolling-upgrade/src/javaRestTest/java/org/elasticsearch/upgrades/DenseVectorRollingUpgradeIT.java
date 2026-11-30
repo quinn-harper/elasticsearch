@@ -49,7 +49,7 @@ public class DenseVectorRollingUpgradeIT extends AbstractRollingUpgradeTestCase 
             // so ES doesn't get confused in the mapping
             String vector = switch (elementType) {
                 case BYTE, BIT -> Arrays.toString(vals);
-                case FLOAT, BFLOAT16 -> Arrays.stream(vals).mapToObj(i -> i + ".0").collect(Collectors.joining(",", "[", "]"));
+                case FLOAT, BFLOAT16, SCALED_INT8 -> Arrays.stream(vals).mapToObj(i -> i + ".0").collect(Collectors.joining(",", "[", "]"));
             };
 
             sb.append("{\"index\": {\"_id\": \"").append(it.nextInt()).append("\"}}");
@@ -143,6 +143,11 @@ public class DenseVectorRollingUpgradeIT extends AbstractRollingUpgradeTestCase 
 
     private static final List<ElementType> ALL_ELEMENT_TYPES = List.of(ElementType.values());
     private static final List<ElementType> FLOAT_ELEMENT_TYPES = List.of(ElementType.FLOAT, ElementType.BFLOAT16);
+    private static final List<ElementType> FLOAT_AND_SCALED_INT8_ELEMENT_TYPES = List.of(
+        ElementType.FLOAT,
+        ElementType.BFLOAT16,
+        ElementType.SCALED_INT8
+    );
     private static final boolean[] SUPPORTS_DIRECT_IO = new boolean[] { false, true };
     private static final boolean[] NO_DIRECT_IO = new boolean[] { false };
 
@@ -151,12 +156,12 @@ public class DenseVectorRollingUpgradeIT extends AbstractRollingUpgradeTestCase 
         new Index(true, null, ALL_ELEMENT_TYPES, NO_DIRECT_IO),
         new Index(true, "hnsw", ALL_ELEMENT_TYPES, NO_DIRECT_IO),
         new Index(true, "int8_hnsw", FLOAT_ELEMENT_TYPES, SUPPORTS_DIRECT_IO),
-        new Index(true, "int4_hnsw", FLOAT_ELEMENT_TYPES, SUPPORTS_DIRECT_IO),
+        new Index(true, "int4_hnsw", FLOAT_AND_SCALED_INT8_ELEMENT_TYPES, SUPPORTS_DIRECT_IO),
         new Index(true, "flat", ALL_ELEMENT_TYPES, NO_DIRECT_IO),
         new Index(true, "int8_flat", FLOAT_ELEMENT_TYPES, NO_DIRECT_IO),
-        new Index(true, "int4_flat", FLOAT_ELEMENT_TYPES, NO_DIRECT_IO),
-        new Index(true, "bbq_hnsw", FLOAT_ELEMENT_TYPES, SUPPORTS_DIRECT_IO),
-        new Index(true, "bbq_flat", FLOAT_ELEMENT_TYPES, NO_DIRECT_IO)
+        new Index(true, "int4_flat", FLOAT_AND_SCALED_INT8_ELEMENT_TYPES, NO_DIRECT_IO),
+        new Index(true, "bbq_hnsw", FLOAT_AND_SCALED_INT8_ELEMENT_TYPES, SUPPORTS_DIRECT_IO),
+        new Index(true, "bbq_flat", FLOAT_AND_SCALED_INT8_ELEMENT_TYPES, NO_DIRECT_IO)
     );
 
     /**
@@ -248,6 +253,9 @@ public class DenseVectorRollingUpgradeIT extends AbstractRollingUpgradeTestCase 
 
     private static OptionalInt getDimensions(String type, ElementType elementType, boolean directIO) {
         if (oldClusterHasFeature(MapperFeatures.GENERIC_VECTOR_FORMAT) == false && (directIO || elementType == ElementType.BFLOAT16)) {
+            return OptionalInt.empty();
+        }
+        if (elementType == ElementType.SCALED_INT8 && oldClusterHasFeature(MapperFeatures.SCALED_INT8_ELEMENT_TYPE) == false) {
             return OptionalInt.empty();
         }
         if (type != null && type.startsWith("bbq_")) {

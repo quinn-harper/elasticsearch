@@ -250,7 +250,7 @@ abstract class AbstractInferenceFieldDiversifyRetrieverIT extends ESIntegTestCas
     static VectorData generateRandomQueryVector(DenseVectorFieldMapper.ElementType elementType) {
         int embeddingLength = DenseVectorFieldMapperTestUtils.getEmbeddingLength(elementType, VECTOR_DIMENSIONS);
         return switch (elementType) {
-            case FLOAT, BFLOAT16 -> VectorData.fromFloats(VectorTestUtils.randomFloatVector(embeddingLength));
+            case FLOAT, BFLOAT16, SCALED_INT8 -> VectorData.fromFloats(VectorTestUtils.randomFloatVector(embeddingLength));
             // Byte and bit vectors are both represented as byte arrays, where a bit vector packs 8 dimensions into each byte
             case BYTE, BIT -> VectorData.fromBytes(VectorTestUtils.randomByteVector(embeddingLength));
         };

@@ -283,7 +283,7 @@ abstract class AbstractKnnVectorQueryBuilderTestCase extends AbstractQueryTestCa
                 approxFilterQuery,
                 expectedStrategy
             );
-            case FLOAT, BFLOAT16 -> new ESKnnFloatVectorQuery(
+            case FLOAT, BFLOAT16, SCALED_INT8 -> new ESKnnFloatVectorQuery(
                 VECTOR_FIELD,
                 resolvedVector.asFloatVector(),
                 k,
@@ -295,7 +295,7 @@ abstract class AbstractKnnVectorQueryBuilderTestCase extends AbstractQueryTestCa
 
         Query bruteForceVectorQueryBuilt = switch (elementType()) {
             case BIT, BYTE -> DenseVectorQuery.Bytes.codecScored(resolvedVector.asByteVector(), VECTOR_FIELD).filteredBy(filterQuery);
-            case FLOAT, BFLOAT16 -> DenseVectorQuery.Floats.codecScored(resolvedVector.asFloatVector(), VECTOR_FIELD)
+            case FLOAT, BFLOAT16, SCALED_INT8 -> DenseVectorQuery.Floats.codecScored(resolvedVector.asFloatVector(), VECTOR_FIELD)
                 .filteredBy(filterQuery);
         };
 

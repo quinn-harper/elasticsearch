@@ -310,6 +310,7 @@ public class RankVectorsScriptDocValuesTests extends ESTestCase {
                 switch (elementType) {
                     case FLOAT -> byteBuffer.putFloat(value);
                     case BFLOAT16 -> byteBuffer.putShort(BFloat16.floatToBFloat16(value));
+                    case SCALED_INT8 -> throw new IllegalArgumentException("scaled_int8 vectors are encoded as a whole, not per value");
                     case BYTE, BIT -> byteBuffer.put((byte) value);
                 }
             }

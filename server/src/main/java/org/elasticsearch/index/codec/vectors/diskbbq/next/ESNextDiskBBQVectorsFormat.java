@@ -26,6 +26,7 @@ import org.elasticsearch.index.codec.vectors.diskbbq.QuantEncoding;
 import org.elasticsearch.index.codec.vectors.es93.DirectIOCapableLucene99FlatVectorsFormat;
 import org.elasticsearch.index.codec.vectors.es93.ES93BFloat16FlatVectorsFormat;
 import org.elasticsearch.index.codec.vectors.es93.ES93GenericFlatVectorScorer;
+import org.elasticsearch.index.codec.vectors.es97.ES97ScaledInt8FlatVectorsFormat;
 import org.elasticsearch.index.mapper.vectors.DenseVectorFieldMapper;
 
 import java.io.IOException;
@@ -74,11 +75,16 @@ public class ESNextDiskBBQVectorsFormat extends KnnVectorsFormat {
     private static final DirectIOCapableFlatVectorsFormat bfloat16VectorFormat = new ES93BFloat16FlatVectorsFormat(
         ES93GenericFlatVectorScorer.INSTANCE
     );
+    private static final DirectIOCapableFlatVectorsFormat scaledInt8VectorFormat = new ES97ScaledInt8FlatVectorsFormat(
+        ES93GenericFlatVectorScorer.INSTANCE
+    );
     private static final Map<String, DirectIOCapableFlatVectorsFormat> supportedFormats = Map.of(
         float32VectorFormat.getName(),
         float32VectorFormat,
         bfloat16VectorFormat.getName(),
-        bfloat16VectorFormat
+        bfloat16VectorFormat,
+        scaledInt8VectorFormat.getName(),
+        scaledInt8VectorFormat
     );
 
     public static final int DEFAULT_VECTORS_PER_CLUSTER = 384;
@@ -268,6 +274,7 @@ public class ESNextDiskBBQVectorsFormat extends KnnVectorsFormat {
         this.rawVectorFormat = switch (elementType) {
             case FLOAT, BYTE -> float32VectorFormat;
             case BFLOAT16 -> bfloat16VectorFormat;
+            case SCALED_INT8 -> scaledInt8VectorFormat;
             default -> throw new IllegalArgumentException("Unsupported element type " + elementType);
         };
         this.useDirectIO = useDirectIO;

@@ -408,7 +408,7 @@ public abstract class DenseVectorQuery extends Query {
     }
 
     /**
-     * Scores a non-indexed ({@code index:false}) float or bfloat16 field from binary doc values, decoding
+     * Scores a non-indexed ({@code index:false}) float, bfloat16 or scaled_int8 field from binary doc values, decoding
      * each document's vector (per {@code elementType}) and applying {@code function}. Use only when the
      * field has no KNN vector values.
      */
@@ -486,8 +486,8 @@ public abstract class DenseVectorQuery extends Query {
             private final IndexVersion indexVersion;
             private final float[] decoded;
             // Non-zero when we can use the stored per-doc magnitude for COSINE scoring instead of
-            // recomputing it. Only valid for FLOAT (not BFLOAT16, whose stored magnitude is computed
-            // from the pre-encoding floats rather than the decoded bfloat16 values).
+            // recomputing it. Only valid for FLOAT (not BFLOAT16 or SCALED_INT8, whose stored magnitude is
+            // computed from the pre-encoding floats rather than the decoded values).
             private final float queryMagnitude;
 
             DocValuesFloatVectorScorer(
@@ -513,10 +513,11 @@ public abstract class DenseVectorQuery extends Query {
             @Override
             public float score() throws IOException {
                 BytesRef ref = values.binaryValue();
-                if (elementType == ElementType.BFLOAT16) {
-                    VectorEncoderDecoder.decodeBFloat16DenseVector(indexVersion, ref, decoded);
-                } else {
-                    VectorEncoderDecoder.decodeDenseVector(indexVersion, ref, decoded);
+                switch (elementType) {
+                    case FLOAT -> VectorEncoderDecoder.decodeDenseVector(indexVersion, ref, decoded);
+                    case BFLOAT16 -> VectorEncoderDecoder.decodeBFloat16DenseVector(indexVersion, ref, decoded);
+                    case SCALED_INT8 -> VectorEncoderDecoder.decodeScaledInt8DenseVector(indexVersion, ref, decoded);
+                    case BYTE, BIT -> throw new IllegalStateException("[" + elementType + "] vectors are not stored as floats");
                 }
                 if (queryMagnitude > 0f) {
                     float storedMagnitude = VectorEncoderDecoder.decodeMagnitude(indexVersion, ref);

@@ -18,6 +18,8 @@ import org.apache.lucene.index.VectorEncoding;
 import org.apache.lucene.index.VectorSimilarityFunction;
 import org.apache.lucene.util.hnsw.RandomVectorScorer;
 import org.apache.lucene.util.hnsw.RandomVectorScorerSupplier;
+import org.elasticsearch.index.codec.vectors.es97.ScaledInt8VectorScorer;
+import org.elasticsearch.index.codec.vectors.es97.ScaledInt8VectorValues;
 import org.elasticsearch.simdvec.ESVectorizationProvider;
 import org.elasticsearch.simdvec.VectorScorerFactory;
 import org.elasticsearch.simdvec.VectorSimilarityType;
@@ -36,11 +38,18 @@ public class ES93GenericFlatVectorScorer implements FlatVectorsScorer {
         return values.getEncoding() == VectorEncoding.FLOAT32 && values.getVectorByteLength() == values.dimension() * 2;
     }
 
+    private static boolean isScaledInt8(KnnVectorValues values) {
+        return values.getEncoding() == VectorEncoding.FLOAT32 && values.getVectorByteLength() == values.dimension();
+    }
+
     @Override
     public RandomVectorScorerSupplier getRandomVectorScorerSupplier(
         VectorSimilarityFunction similarityFunction,
         KnnVectorValues vectorValues
     ) throws IOException {
+        if (isScaledInt8(vectorValues)) {
+            return FALLBACK.getRandomVectorScorerSupplier(similarityFunction, vectorValues);
+        }
         if (vectorValues instanceof HasIndexSlice sl) {
             Optional<RandomVectorScorerSupplier> scorer;
             if (isBFloat16(vectorValues)) {
@@ -76,6 +85,20 @@ public class ES93GenericFlatVectorScorer implements FlatVectorsScorer {
         KnnVectorValues vectorValues,
         float[] target
     ) throws IOException {
+        if (isScaledInt8(vectorValues)) {
+            Optional<RandomVectorScorer> nativeScorer = FACTORY.getScaledInt8VectorScorer(
+                similarityFunction,
+                (FloatVectorValues) vectorValues,
+                target
+            );
+            if (nativeScorer.isPresent()) {
+                return nativeScorer.get();
+            }
+            if (vectorValues instanceof ScaledInt8VectorValues scaledInt8VectorValues) {
+                return new ScaledInt8VectorScorer(similarityFunction, scaledInt8VectorValues, target);
+            }
+            return FALLBACK.getRandomVectorScorer(similarityFunction, vectorValues, target);
+        }
         Optional<RandomVectorScorer> scorer;
         if (isBFloat16(vectorValues)) {
             scorer = FACTORY.getBFloat16VectorScorer(similarityFunction, (FloatVectorValues) vectorValues, target);

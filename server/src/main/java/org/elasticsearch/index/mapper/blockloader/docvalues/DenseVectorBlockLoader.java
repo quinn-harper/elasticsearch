@@ -66,7 +66,7 @@ public class DenseVectorBlockLoader<B extends BlockLoader.Builder> extends Block
         boolean release = true;
         try {
             switch (fieldType.getElementType()) {
-                case FLOAT, BFLOAT16 -> {
+                case FLOAT, BFLOAT16, SCALED_INT8 -> {
                     FloatVectorValues floatVectorValues = context.reader().getFloatVectorValues(fieldName);
                     if (floatVectorValues != null) {
                         if (fieldType.isNormalized()) {
