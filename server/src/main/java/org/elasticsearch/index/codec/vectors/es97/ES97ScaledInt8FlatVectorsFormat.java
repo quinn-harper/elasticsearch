@@ -33,10 +33,10 @@ import java.io.IOException;
  * Flat vectors format that stores float vectors as scaled int8, see {@link ScaledInt8}. Vectors are read back as
  * floats, so the loss of precision happens once, at write time.
  * <p>
- * The data of a field is laid out as all the int8 vectors, one byte per dimension, followed by one little-endian
- * float scale per vector. The scales are kept out of the vectors so that the byte length of a stored vector is its
- * number of dimensions. Scorers tell the stored width of float vectors apart by that length, and a vector with its
- * scale appended would be as long as a bfloat16 vector of 4 dimensions.
+ * The data of a field is laid out as all the int8 vectors, one byte per dimension, followed by one trailer per
+ * vector: a little-endian float scale. The trailers are kept out of the vectors so that the byte length of a stored
+ * vector is its number of dimensions. Scorers tell the stored width of float vectors apart by that length, and a
+ * vector with its scale appended would be as long as a bfloat16 vector of 4 dimensions.
  */
 public final class ES97ScaledInt8FlatVectorsFormat extends DirectIOCapableFlatVectorsFormat {
 

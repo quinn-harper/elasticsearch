@@ -166,6 +166,43 @@ public interface VectorScorerFactory {
     Optional<RandomVectorScorer> getScaledInt8VectorScorer(VectorSimilarityFunction sim, FloatVectorValues values, float[] queryVector);
 
     /**
+     * Returns an optional containing a scaled int8 vector scorer for a query that was quantized the same way as the
+     * stored vectors, or an empty optional if a scorer is not supported. Scores are computed over the bytes of
+     * both vectors with the int8 kernels, so the quantized query adds its own rounding error to the score.
+     * The values must implement {@link HasScaledInt8Factor} for a scorer to be returned.
+     *
+     * @param sim the similarity type
+     * @param values the random access vector values
+     * @param quantizedQuery the query encoded as scaled int8
+     * @param queryFactor the factor each byte of the quantized query is multiplied by to give its float value
+     * @return an optional containing the vector scorer, or empty
+     */
+    Optional<RandomVectorScorer> getScaledInt8VectorScorer(
+        VectorSimilarityFunction sim,
+        FloatVectorValues values,
+        byte[] quantizedQuery,
+        float queryFactor
+    );
+
+    /**
+     * Returns an optional containing a scaled int8 vector score supplier for
+     * the given parameters, or an empty optional if a scorer is not supported.
+     * The values must implement {@link HasScaledInt8Factor} for a supplier to be returned.
+     *
+     * @param similarityType the similarity type
+     * @param input the index input containing the vector data;
+     *    offset of the first vector is 0,
+     *    the length must be at least (maxOrd) * dims
+     * @param values the random access vector values
+     * @return an optional containing the vector scorer supplier, or empty
+     */
+    Optional<RandomVectorScorerSupplier> getScaledInt8VectorScorerSupplier(
+        VectorSimilarityType similarityType,
+        IndexInput input,
+        FloatVectorValues values
+    );
+
+    /**
      * Returns an optional containing a byte vector scorer for
      * the given parameters, or an empty optional if a scorer is not supported.
      *

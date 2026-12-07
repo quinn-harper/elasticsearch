@@ -140,6 +140,25 @@ final class DefaultVectorScorerFactory implements VectorScorerFactory {
     }
 
     @Override
+    public Optional<RandomVectorScorer> getScaledInt8VectorScorer(
+        VectorSimilarityFunction sim,
+        FloatVectorValues values,
+        byte[] quantizedQuery,
+        float queryFactor
+    ) {
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<RandomVectorScorerSupplier> getScaledInt8VectorScorerSupplier(
+        VectorSimilarityType similarityType,
+        IndexInput input,
+        FloatVectorValues values
+    ) {
+        return Optional.empty();
+    }
+
+    @Override
     public Optional<RandomVectorScorer> getInt8VectorScorer(VectorSimilarityFunction sim, ByteVectorValues values, byte[] queryVector) {
         return Optional.empty();
     }

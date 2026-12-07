@@ -53,20 +53,20 @@ public final class ScaledInt8VectorScorer extends RandomVectorScorer.AbstractRan
     public float score(int node) throws IOException {
         byte[] quantized = values.quantizedVectorBytes(node);
         float queryDotQuantized = ESVectorUtil.ipFloatByte(query, quantized);
+        float factor = values.factor(node);
         return switch (similarityFunction) {
-            case DOT_PRODUCT -> VectorUtil.normalizeToUnitInterval(values.factor(node) * queryDotQuantized);
-            case MAXIMUM_INNER_PRODUCT -> VectorUtil.scaleMaxInnerProductScore(values.factor(node) * queryDotQuantized);
+            case DOT_PRODUCT -> VectorUtil.normalizeToUnitInterval(factor * queryDotQuantized);
+            case MAXIMUM_INNER_PRODUCT -> VectorUtil.scaleMaxInnerProductScore(factor * queryDotQuantized);
             case COSINE -> {
-                float quantizedSquaredMagnitude = ESVectorUtil.dotProduct(quantized, quantized);
-                double magnitudes = Math.sqrt((double) querySquaredMagnitude * (double) quantizedSquaredMagnitude);
-                yield VectorUtil.normalizeToUnitInterval((float) (queryDotQuantized / magnitudes));
+                double vectorMagnitude = factor * Math.sqrt(ESVectorUtil.dotProduct(quantized, quantized));
+                double magnitudes = Math.sqrt(querySquaredMagnitude) * vectorMagnitude;
+                yield VectorUtil.normalizeToUnitInterval((float) (factor * queryDotQuantized / magnitudes));
             }
-            case EUCLIDEAN -> VectorUtil.normalizeDistanceToUnitInterval(squareDistance(node, quantized, queryDotQuantized));
+            case EUCLIDEAN -> VectorUtil.normalizeDistanceToUnitInterval(squareDistance(node, factor, quantized, queryDotQuantized));
         };
     }
 
-    private float squareDistance(int node, byte[] quantized, float queryDotQuantized) throws IOException {
-        float factor = values.factor(node);
+    private float squareDistance(int node, float factor, byte[] quantized, float queryDotQuantized) throws IOException {
         float vectorSquaredMagnitude = factor * factor * ESVectorUtil.dotProduct(quantized, quantized);
         float squaredMagnitudes = querySquaredMagnitude + vectorSquaredMagnitude;
         float squareDistance = squaredMagnitudes - 2 * factor * queryDotQuantized;

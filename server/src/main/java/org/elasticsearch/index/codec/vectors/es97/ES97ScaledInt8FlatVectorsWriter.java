@@ -56,10 +56,10 @@ import static org.elasticsearch.index.codec.vectors.es97.ES97ScaledInt8FlatVecto
 /**
  * Writer for {@link ES97ScaledInt8FlatVectorsFormat}. Float vectors are encoded as scaled int8 on flush.
  * <p>
- * A merge streams its source vectors twice: once to write the int8 vectors and once to write the scales that follow
- * them. This keeps the scales off the heap and needs no temp file, so the merge writes straight to the final data
- * file as the other raw flat writers do. When every source segment already holds scaled int8 vectors, the stored
- * bytes and scales are copied as they are, and the second pass reads only the scales.
+ * A merge streams its source vectors twice: once to write the int8 vectors and once to write the trailers that follow
+ * them, the scale of each vector. This keeps the trailers off the heap and needs no temp file, so the merge writes
+ * straight to the final data file as the other raw flat writers do. When every source segment already holds scaled
+ * int8 vectors, the stored bytes and trailers are copied as they are, and the second pass reads only the trailers.
  */
 @SuppressForbidden(reason = "Lucene classes")
 public final class ES97ScaledInt8FlatVectorsWriter extends FlatVectorsWriter {
@@ -175,13 +175,14 @@ public final class ES97ScaledInt8FlatVectorsWriter extends FlatVectorsWriter {
 
         long vectorDataOffset = alignVectorData(vectorData, fieldData.dim);
         for (int ordinal = 0; ordinal < numberOfVectors; ordinal++) {
-            scales[ordinal] = ScaledInt8.encode((float[]) fieldData.vectors.get(ordinal), buffer);
+            float[] vector = (float[]) fieldData.vectors.get(ordinal);
+            scales[ordinal] = ScaledInt8.encode(vector, buffer);
             vectorData.writeBytes(buffer, buffer.length);
         }
         long vectorDataLength = vectorData.getFilePointer() - vectorDataOffset;
-        long scalesOffset = writeScales(scales);
+        long trailersOffset = writeTrailers(scales);
 
-        writeMeta(fieldData.fieldInfo, maxDoc, vectorDataOffset, vectorDataLength, scalesOffset, fieldData.docsWithField);
+        writeMeta(fieldData.fieldInfo, maxDoc, vectorDataOffset, vectorDataLength, trailersOffset, fieldData.docsWithField);
     }
 
     private void writeSortingField(FieldWriter<?> fieldData, int maxDoc, Sorter.DocMap sortMap) throws IOException {
@@ -201,17 +202,22 @@ public final class ES97ScaledInt8FlatVectorsWriter extends FlatVectorsWriter {
             vectorData.writeBytes(buffer, buffer.length);
         }
         long vectorDataLength = vectorData.getFilePointer() - vectorDataOffset;
-        long scalesOffset = writeScales(scales);
+        long trailersOffset = writeTrailers(scales);
 
-        writeMeta(fieldData.fieldInfo, maxDoc, vectorDataOffset, vectorDataLength, scalesOffset, newDocsWithField);
+        writeMeta(fieldData.fieldInfo, maxDoc, vectorDataOffset, vectorDataLength, trailersOffset, newDocsWithField);
     }
 
-    private long writeScales(float[] scales) throws IOException {
-        long scalesOffset = vectorData.getFilePointer();
+    /**
+     * Writes the trailer of each vector: its scale.
+     *
+     * @return the offset of the first trailer
+     */
+    private long writeTrailers(float[] scales) throws IOException {
+        long trailersOffset = vectorData.getFilePointer();
         for (float scale : scales) {
             vectorData.writeInt(Float.floatToIntBits(scale));
         }
-        return scalesOffset;
+        return trailersOffset;
     }
 
     @Override
@@ -221,19 +227,19 @@ public final class ES97ScaledInt8FlatVectorsWriter extends FlatVectorsWriter {
         DocsWithFieldSet docsWithField = writeMergedVectors(vectorData, mergeFloatVectorValues(fieldInfo, mergeState));
         long vectorDataLength = vectorData.getFilePointer() - vectorDataOffset;
 
-        long scalesOffset = vectorData.getFilePointer();
-        int numberOfScales = writeMergedScales(vectorData, mergeFloatVectorValues(fieldInfo, mergeState));
-        if (numberOfScales != docsWithField.cardinality()) {
+        long trailersOffset = vectorData.getFilePointer();
+        int numberOfTrailers = writeMergedTrailers(vectorData, mergeFloatVectorValues(fieldInfo, mergeState));
+        if (numberOfTrailers != docsWithField.cardinality()) {
             throw new IllegalStateException(
                 "Wrote "
                     + docsWithField.cardinality()
                     + " vectors but "
-                    + numberOfScales
-                    + " scales when merging field "
+                    + numberOfTrailers
+                    + " trailers when merging field "
                     + fieldInfo.name
             );
         }
-        writeMeta(fieldInfo, segmentWriteState.segmentInfo.maxDoc(), vectorDataOffset, vectorDataLength, scalesOffset, docsWithField);
+        writeMeta(fieldInfo, segmentWriteState.segmentInfo.maxDoc(), vectorDataOffset, vectorDataLength, trailersOffset, docsWithField);
     }
 
     private void writeMeta(
@@ -241,7 +247,7 @@ public final class ES97ScaledInt8FlatVectorsWriter extends FlatVectorsWriter {
         int maxDoc,
         long vectorDataOffset,
         long vectorDataLength,
-        long scalesOffset,
+        long trailersOffset,
         DocsWithFieldSet docsWithField
     ) throws IOException {
         meta.writeInt(field.number);
@@ -249,7 +255,7 @@ public final class ES97ScaledInt8FlatVectorsWriter extends FlatVectorsWriter {
         meta.writeInt(field.getVectorSimilarityFunction().ordinal());
         meta.writeVLong(vectorDataOffset);
         meta.writeVLong(vectorDataLength);
-        meta.writeVLong(scalesOffset);
+        meta.writeVLong(trailersOffset);
         meta.writeVInt(field.getVectorDimension());
 
         int count = docsWithField.cardinality();
@@ -282,25 +288,24 @@ public final class ES97ScaledInt8FlatVectorsWriter extends FlatVectorsWriter {
     }
 
     /**
-     * Writes the scales of the merged vectors to the output, in the order {@link #writeMergedVectors} wrote the
-     * vectors, and returns how many were written.
+     * Writes the trailers of the merged vectors to the output, in the order {@link #writeMergedVectors} wrote the
+     * vectors, and returns how many were written. A trailer is the scale of the vector.
      */
-    private static int writeMergedScales(IndexOutput output, FloatVectorValues floatVectorValues) throws IOException {
-        int numberOfScales = 0;
+    private static int writeMergedTrailers(IndexOutput output, FloatVectorValues floatVectorValues) throws IOException {
+        int numberOfTrailers = 0;
         KnnVectorValues.DocIndexIterator iter = floatVectorValues.iterator();
         if (floatVectorValues instanceof ScaledInt8VectorValues scaledInt8Values) {
             for (int docV = iter.nextDoc(); docV != NO_MORE_DOCS; docV = iter.nextDoc()) {
                 output.writeInt(Float.floatToIntBits(scaledInt8Values.scale(iter.index())));
-                numberOfScales++;
+                numberOfTrailers++;
             }
         } else {
             for (int docV = iter.nextDoc(); docV != NO_MORE_DOCS; docV = iter.nextDoc()) {
-                float scale = ScaledInt8.scaleOf(floatVectorValues.vectorValue(iter.index()));
-                output.writeInt(Float.floatToIntBits(scale));
-                numberOfScales++;
+                output.writeInt(Float.floatToIntBits(ScaledInt8.scaleOf(floatVectorValues.vectorValue(iter.index()))));
+                numberOfTrailers++;
             }
         }
-        return numberOfScales;
+        return numberOfTrailers;
     }
 
     @Override

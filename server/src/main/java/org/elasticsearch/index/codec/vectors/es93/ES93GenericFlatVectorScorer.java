@@ -18,6 +18,7 @@ import org.apache.lucene.index.VectorEncoding;
 import org.apache.lucene.index.VectorSimilarityFunction;
 import org.apache.lucene.util.hnsw.RandomVectorScorer;
 import org.apache.lucene.util.hnsw.RandomVectorScorerSupplier;
+import org.elasticsearch.index.codec.vectors.ScaledInt8;
 import org.elasticsearch.index.codec.vectors.es97.ScaledInt8VectorScorer;
 import org.elasticsearch.index.codec.vectors.es97.ScaledInt8VectorValues;
 import org.elasticsearch.simdvec.ESVectorizationProvider;
@@ -31,6 +32,15 @@ public class ES93GenericFlatVectorScorer implements FlatVectorsScorer {
 
     private static final VectorScorerFactory FACTORY = ESVectorizationProvider.getInstance().getVectorScorerFactory();
     private static final FlatVectorsScorer FALLBACK = FACTORY.newFlatVectorsScorer();
+
+    /**
+     * When set, a float query against scaled int8 vectors is quantized to scaled int8 as well and scored over the
+     * bytes of both with the int8 kernels. This trades a small rounding error on the query for integer arithmetic.
+     * Off by default until the trade-off is measured; the float query path is used otherwise.
+     */
+    private static final boolean SCALED_INT8_QUANTIZE_QUERY = Boolean.parseBoolean(
+        System.getProperty("es.vector.scaled_int8.quantize_query", "false")
+    );
 
     public static final ES93GenericFlatVectorScorer INSTANCE = new ES93GenericFlatVectorScorer();
 
@@ -48,6 +58,16 @@ public class ES93GenericFlatVectorScorer implements FlatVectorsScorer {
         KnnVectorValues vectorValues
     ) throws IOException {
         if (isScaledInt8(vectorValues)) {
+            if (vectorValues instanceof HasIndexSlice sl) {
+                Optional<RandomVectorScorerSupplier> scorer = FACTORY.getScaledInt8VectorScorerSupplier(
+                    VectorSimilarityType.of(similarityFunction),
+                    sl.getSlice(),
+                    (FloatVectorValues) vectorValues
+                );
+                if (scorer.isPresent()) {
+                    return scorer.get();
+                }
+            }
             return FALLBACK.getRandomVectorScorerSupplier(similarityFunction, vectorValues);
         }
         if (vectorValues instanceof HasIndexSlice sl) {
@@ -86,6 +106,19 @@ public class ES93GenericFlatVectorScorer implements FlatVectorsScorer {
         float[] target
     ) throws IOException {
         if (isScaledInt8(vectorValues)) {
+            if (SCALED_INT8_QUANTIZE_QUERY) {
+                byte[] quantizedQuery = new byte[target.length];
+                float queryFactor = ScaledInt8.encode(target, quantizedQuery) / ScaledInt8.MAX_QUANTIZED_VALUE;
+                Optional<RandomVectorScorer> symmetricScorer = FACTORY.getScaledInt8VectorScorer(
+                    similarityFunction,
+                    (FloatVectorValues) vectorValues,
+                    quantizedQuery,
+                    queryFactor
+                );
+                if (symmetricScorer.isPresent()) {
+                    return symmetricScorer.get();
+                }
+            }
             Optional<RandomVectorScorer> nativeScorer = FACTORY.getScaledInt8VectorScorer(
                 similarityFunction,
                 (FloatVectorValues) vectorValues,

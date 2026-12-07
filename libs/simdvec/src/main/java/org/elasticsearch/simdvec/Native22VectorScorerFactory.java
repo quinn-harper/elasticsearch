@@ -34,7 +34,9 @@ import org.elasticsearch.simdvec.internal.Int8VectorScorer;
 import org.elasticsearch.simdvec.internal.Int8VectorScorerSupplier;
 import org.elasticsearch.simdvec.internal.MemorySegmentES92NativeInt7VectorsScorer;
 import org.elasticsearch.simdvec.internal.PanamaFlatVectorScorer;
+import org.elasticsearch.simdvec.internal.ScaledInt8SymmetricVectorScorer;
 import org.elasticsearch.simdvec.internal.ScaledInt8VectorScorer;
+import org.elasticsearch.simdvec.internal.ScaledInt8VectorScorerSupplier;
 import org.elasticsearch.simdvec.internal.vectorization.ESNextAshBBQVectorsScorer;
 import org.elasticsearch.simdvec.internal.vectorization.MemorySegmentES940OSQVectorsScorer;
 import org.elasticsearch.simdvec.internal.vectorization.NativeBBQDotProduct;
@@ -211,6 +213,36 @@ final class Native22VectorScorerFactory implements VectorScorerFactory {
         float[] queryVector
     ) {
         return ScaledInt8VectorScorer.create(sim, values, queryVector);
+    }
+
+    @Override
+    public Optional<RandomVectorScorer> getScaledInt8VectorScorer(
+        VectorSimilarityFunction sim,
+        FloatVectorValues values,
+        byte[] quantizedQuery,
+        float queryFactor
+    ) {
+        return ScaledInt8SymmetricVectorScorer.create(sim, values, quantizedQuery, queryFactor);
+    }
+
+    @Override
+    public Optional<RandomVectorScorerSupplier> getScaledInt8VectorScorerSupplier(
+        VectorSimilarityType similarityType,
+        IndexInput input,
+        FloatVectorValues values
+    ) {
+        if ((values instanceof HasScaledInt8Factor) == false) {
+            return Optional.empty();
+        }
+        input = FilterIndexInput.unwrapOnlyTest(input);
+        input = MemorySegmentAccessInputAccess.unwrap(input);
+        checkInvariants(values.size(), values.getVectorByteLength(), input);
+        return switch (similarityType) {
+            case COSINE -> Optional.of(new ScaledInt8VectorScorerSupplier.CosineSupplier(input, values));
+            case DOT_PRODUCT -> Optional.of(new ScaledInt8VectorScorerSupplier.DotProductSupplier(input, values, false));
+            case EUCLIDEAN -> Optional.of(new ScaledInt8VectorScorerSupplier.EuclideanSupplier(input, values));
+            case MAXIMUM_INNER_PRODUCT -> Optional.of(new ScaledInt8VectorScorerSupplier.DotProductSupplier(input, values, true));
+        };
     }
 
     @Override

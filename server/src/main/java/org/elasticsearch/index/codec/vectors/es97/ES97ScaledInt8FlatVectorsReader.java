@@ -164,7 +164,7 @@ public final class ES97ScaledInt8FlatVectorsReader extends FlatVectorsReader {
     @Override
     public Map<String, Long> getOffHeapByteSize(FieldInfo fieldInfo) {
         final FieldEntry entry = getFieldEntryOrThrow(fieldInfo.name);
-        return Map.of(ES97ScaledInt8FlatVectorsFormat.VECTOR_DATA_EXTENSION, entry.vectorDataLength() + entry.scalesLength());
+        return Map.of(ES97ScaledInt8FlatVectorsFormat.VECTOR_DATA_EXTENSION, entry.vectorDataLength() + entry.trailersLength());
     }
 
     @Override
@@ -212,7 +212,7 @@ public final class ES97ScaledInt8FlatVectorsReader extends FlatVectorsReader {
             fieldEntry.size,
             fieldEntry.vectorDataOffset,
             fieldEntry.vectorDataLength,
-            fieldEntry.scalesOffset,
+            fieldEntry.trailersOffset,
             vectorData
         );
     }
@@ -258,7 +258,7 @@ public final class ES97ScaledInt8FlatVectorsReader extends FlatVectorsReader {
         VectorEncoding vectorEncoding,
         long vectorDataOffset,
         long vectorDataLength,
-        long scalesOffset,
+        long trailersOffset,
         int dimension,
         int size,
         OrdToDocDISIReaderConfiguration ordToDoc,
@@ -306,10 +306,10 @@ public final class ES97ScaledInt8FlatVectorsReader extends FlatVectorsReader {
                         + numBytes
                 );
             }
-            if (scalesOffset < vectorDataOffset + vectorDataLength) {
+            if (trailersOffset < vectorDataOffset + vectorDataLength) {
                 throw new IllegalStateException(
-                    "Vector scales offset "
-                        + scalesOffset
+                    "Vector trailers offset "
+                        + trailersOffset
                         + " is before the end of the vector data at "
                         + (vectorDataOffset + vectorDataLength)
                         + " for field=\""
@@ -319,7 +319,7 @@ public final class ES97ScaledInt8FlatVectorsReader extends FlatVectorsReader {
             }
         }
 
-        long scalesLength() {
+        long trailersLength() {
             return (long) size * ScaledInt8.SCALE_BYTES;
         }
 
@@ -328,7 +328,7 @@ public final class ES97ScaledInt8FlatVectorsReader extends FlatVectorsReader {
             final VectorSimilarityFunction similarityFunction = readSimilarityFunction(input);
             final var vectorDataOffset = input.readVLong();
             final var vectorDataLength = input.readVLong();
-            final var scalesOffset = input.readVLong();
+            final var trailersOffset = input.readVLong();
             final var dimension = input.readVInt();
             final var size = input.readInt();
             final var ordToDoc = OrdToDocDISIReaderConfiguration.fromStoredMeta(input, size);
@@ -337,7 +337,7 @@ public final class ES97ScaledInt8FlatVectorsReader extends FlatVectorsReader {
                 vectorEncoding,
                 vectorDataOffset,
                 vectorDataLength,
-                scalesOffset,
+                trailersOffset,
                 dimension,
                 size,
                 ordToDoc,

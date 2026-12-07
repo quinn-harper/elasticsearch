@@ -551,6 +551,7 @@ module org.elasticsearch.server {
     exports org.elasticsearch.index.codec.vectors.cluster to org.elasticsearch.test.knn;
     exports org.elasticsearch.index.codec.vectors.es93;
     exports org.elasticsearch.index.codec.vectors.es94 to org.elasticsearch.test.knn;
+    exports org.elasticsearch.index.codec.vectors.es97 to org.elasticsearch.test.knn;
     exports org.elasticsearch.search.crossproject;
     exports org.elasticsearch.index.mapper.blockloader;
     exports org.elasticsearch.index.mapper.blockloader.docvalues;

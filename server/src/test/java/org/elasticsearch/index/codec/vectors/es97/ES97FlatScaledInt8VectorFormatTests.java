@@ -30,13 +30,17 @@ import org.apache.lucene.search.AcceptDocs;
 import org.apache.lucene.search.TopDocs;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.tests.util.TestUtil;
+import org.apache.lucene.util.hnsw.RandomVectorScorerSupplier;
+import org.apache.lucene.util.hnsw.UpdateableRandomVectorScorer;
 import org.elasticsearch.index.codec.vectors.BaseBFloat16KnnVectorsFormatTestCase;
 import org.elasticsearch.index.codec.vectors.ScaledInt8;
 import org.elasticsearch.index.codec.vectors.es93.ES93FlatVectorFormat;
+import org.elasticsearch.index.codec.vectors.es93.ES93GenericFlatVectorScorer;
 import org.elasticsearch.index.mapper.vectors.DenseVectorFieldMapper;
 import org.junit.AssumptionViolatedException;
 
 import java.io.IOException;
+import java.util.stream.IntStream;
 
 import static org.apache.lucene.index.VectorSimilarityFunction.DOT_PRODUCT;
 import static org.apache.lucene.search.DocIdSetIterator.NO_MORE_DOCS;
@@ -153,6 +157,48 @@ public class ES97FlatScaledInt8VectorFormatTests extends BaseBFloat16KnnVectorsF
                     assertThat(topDocs.scoreDocs.length, equalTo(1));
                     assertThat(storedFields.document(topDocs.scoreDocs[0].doc).get("id"), equalTo(Integer.toString(id)));
                     assertThat(topDocs.scoreDocs[0].score, equalTo(1f));
+                }
+            }
+        }
+    }
+
+    /**
+     * A merge builds a graph with the ordinal to ordinal scorer supplier of the flat scorer, which reads the stored
+     * bytes in place. Its scores, single and bulk, must match the similarity of the decoded vectors.
+     */
+    public void testScorerSupplierScoresPairsAsDecodedVectors() throws IOException {
+        for (VectorSimilarityFunction similarityFunction : VectorSimilarityFunction.values()) {
+            int dimensions = random().nextInt(1, 300);
+            int numberOfDocuments = random().nextInt(2, 100);
+            try (Directory dir = newDirectory(); IndexWriter w = new IndexWriter(dir, newIndexWriterConfig())) {
+                for (int id = 0; id < numberOfDocuments; id++) {
+                    Document doc = new Document();
+                    doc.add(new KnnFloatVectorField("f", randomVector(dimensions), similarityFunction));
+                    w.addDocument(doc);
+                }
+                w.forceMerge(1);
+                try (IndexReader reader = DirectoryReader.open(w)) {
+                    FloatVectorValues vectorValues = getOnlyLeafReader(reader).getFloatVectorValues("f");
+                    assertThat(vectorValues.size(), equalTo(numberOfDocuments));
+                    RandomVectorScorerSupplier supplier = ES93GenericFlatVectorScorer.INSTANCE.getRandomVectorScorerSupplier(
+                        similarityFunction,
+                        vectorValues.copy()
+                    );
+                    UpdateableRandomVectorScorer scorer = supplier.scorer();
+                    int[] nodes = IntStream.range(0, numberOfDocuments).toArray();
+                    float[] bulkScores = new float[numberOfDocuments];
+                    for (int queryOrd = 0; queryOrd < numberOfDocuments; queryOrd++) {
+                        float[] query = vectorValues.vectorValue(queryOrd).clone();
+                        scorer.setScoringOrdinal(queryOrd);
+                        scorer.bulkScore(nodes, bulkScores, numberOfDocuments);
+                        for (int ord = 0; ord < numberOfDocuments; ord++) {
+                            float expected = similarityFunction.compare(query, vectorValues.vectorValue(ord));
+                            float delta = Math.max(1f, Math.abs(expected)) * 1e-5f;
+                            String message = similarityFunction + " query " + queryOrd + " ord " + ord;
+                            assertEquals(message, expected, scorer.score(ord), delta);
+                            assertEquals(message + " bulk", expected, bulkScores[ord], delta);
+                        }
+                    }
                 }
             }
         }

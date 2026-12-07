@@ -173,6 +173,10 @@ public abstract sealed class ScaledInt8VectorScorer extends RandomVectorScorer.A
             super(in, values, factors, query);
         }
 
+        private static float toScore(float squareDistance) {
+            return VectorUtil.normalizeDistanceToUnitInterval(squareDistance);
+        }
+
         @Override
         public float score(int node) throws IOException {
             checkOrdinal(node);
@@ -185,7 +189,7 @@ public abstract sealed class ScaledInt8VectorScorer extends RandomVectorScorer.A
                 scratch,
                 memorySegment -> DISTANCE_FUNCS.squareDistanceDSI8QF32(memorySegment, query, factor, dimensions)
             );
-            return VectorUtil.normalizeDistanceToUnitInterval(squareDistance);
+            return toScore(squareDistance);
         }
 
         @Override
@@ -211,7 +215,7 @@ public abstract sealed class ScaledInt8VectorScorer extends RandomVectorScorer.A
             if (resolved) {
                 float max = Float.NEGATIVE_INFINITY;
                 for (int i = 0; i < numNodes; ++i) {
-                    scores[i] = VectorUtil.normalizeDistanceToUnitInterval(segment.getAtIndex(ValueLayout.JAVA_FLOAT, i));
+                    scores[i] = toScore(segment.getAtIndex(ValueLayout.JAVA_FLOAT, i));
                     max = Math.max(max, scores[i]);
                 }
                 return max;

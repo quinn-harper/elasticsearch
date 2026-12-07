@@ -36,18 +36,19 @@ import org.elasticsearch.index.codec.vectors.VectorScoringUtils;
 import java.io.IOException;
 
 /**
- * Reads scaled int8 vectors and their scales from an index input and decodes them to floats on access.
+ * Reads scaled int8 vectors and their trailers, the scale of each vector, from an index input and decodes the
+ * vectors to floats on access.
  */
 public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValues implements HasIndexSlice {
 
     protected final int dimension;
     protected final int size;
     protected final IndexInput slice;
-    protected final IndexInput scalesSlice;
+    protected final IndexInput trailersSlice;
     protected final int byteSize;
     protected int lastQuantizedOrd = -1;
     protected final byte[] quantizedBytes;
-    protected int lastScaleOrd = -1;
+    protected int lastTrailerOrd = -1;
     protected float lastScale;
     protected int lastFloatOrd = -1;
     protected final float[] value;
@@ -58,7 +59,7 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
         int dimension,
         int size,
         IndexInput slice,
-        IndexInput scalesSlice,
+        IndexInput trailersSlice,
         int byteSize,
         FlatVectorsScorer flatVectorsScorer,
         VectorSimilarityFunction similarityFunction
@@ -66,7 +67,7 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
         this.dimension = dimension;
         this.size = size;
         this.slice = slice;
-        this.scalesSlice = scalesSlice;
+        this.trailersSlice = trailersSlice;
         this.byteSize = byteSize;
         this.similarityFunction = similarityFunction;
         this.flatVectorsScorer = flatVectorsScorer;
@@ -118,12 +119,12 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
 
     @Override
     public float scale(int targetOrd) throws IOException {
-        if (lastScaleOrd == targetOrd) {
+        if (lastTrailerOrd == targetOrd) {
             return lastScale;
         }
-        scalesSlice.seek((long) targetOrd * ScaledInt8.SCALE_BYTES);
-        lastScale = Float.intBitsToFloat(scalesSlice.readInt());
-        lastScaleOrd = targetOrd;
+        trailersSlice.seek((long) targetOrd * ScaledInt8.SCALE_BYTES);
+        lastScale = Float.intBitsToFloat(trailersSlice.readInt());
+        lastTrailerOrd = targetOrd;
         return lastScale;
     }
 
@@ -136,21 +137,21 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
         int size,
         long vectorDataOffset,
         long vectorDataLength,
-        long scalesOffset,
+        long trailersOffset,
         IndexInput vectorData
     ) throws IOException {
         if (configuration.isEmpty() || vectorEncoding != VectorEncoding.FLOAT32) {
             return new EmptyOffHeapVectorValues(dimension, flatVectorsScorer, vectorSimilarityFunction);
         }
         IndexInput bytesSlice = vectorData.slice("vector-data", vectorDataOffset, vectorDataLength);
-        IndexInput scalesSlice = vectorData.slice("vector-scales", scalesOffset, (long) size * ScaledInt8.SCALE_BYTES);
+        IndexInput trailersSlice = vectorData.slice("vector-trailers", trailersOffset, (long) size * ScaledInt8.SCALE_BYTES);
         int byteSize = dimension * ScaledInt8.BYTES_PER_DIMENSION;
         if (configuration.isDense()) {
             return new DenseOffHeapVectorValues(
                 dimension,
                 size,
                 bytesSlice,
-                scalesSlice,
+                trailersSlice,
                 byteSize,
                 flatVectorsScorer,
                 vectorSimilarityFunction
@@ -160,7 +161,7 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
                 configuration,
                 vectorData,
                 bytesSlice,
-                scalesSlice,
+                trailersSlice,
                 dimension,
                 size,
                 byteSize,
@@ -180,12 +181,12 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
             int dimension,
             int size,
             IndexInput slice,
-            IndexInput scalesSlice,
+            IndexInput trailersSlice,
             int byteSize,
             FlatVectorsScorer flatVectorsScorer,
             VectorSimilarityFunction similarityFunction
         ) {
-            super(dimension, size, slice, scalesSlice, byteSize, flatVectorsScorer, similarityFunction);
+            super(dimension, size, slice, trailersSlice, byteSize, flatVectorsScorer, similarityFunction);
         }
 
         @Override
@@ -194,7 +195,7 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
                 dimension,
                 size,
                 slice.clone(),
-                scalesSlice.clone(),
+                trailersSlice.clone(),
                 byteSize,
                 flatVectorsScorer,
                 similarityFunction
@@ -235,7 +236,7 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
             OrdToDocDISIReaderConfiguration configuration,
             IndexInput dataIn,
             IndexInput slice,
-            IndexInput scalesSlice,
+            IndexInput trailersSlice,
             int dimension,
             int size,
             int byteSize,
@@ -243,7 +244,7 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
             VectorSimilarityFunction similarityFunction
         ) throws IOException {
 
-            super(dimension, size, slice, scalesSlice, byteSize, flatVectorsScorer, similarityFunction);
+            super(dimension, size, slice, trailersSlice, byteSize, flatVectorsScorer, similarityFunction);
             this.configuration = configuration;
             this.dataIn = dataIn;
             this.ordToDoc = configuration.getDirectMonotonicReader(dataIn);
@@ -256,7 +257,7 @@ public abstract class OffHeapScaledInt8VectorValues extends ScaledInt8VectorValu
                 configuration,
                 dataIn,
                 slice.clone(),
-                scalesSlice.clone(),
+                trailersSlice.clone(),
                 dimension,
                 size,
                 byteSize,
